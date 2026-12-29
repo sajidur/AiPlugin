@@ -5,7 +5,7 @@ An embeddable, self-hosted AI search and reporting plugin. Next.js provides the 
 ## Local development
 
 1. Copy `.env.example` to `.env` and replace all secrets before exposing the service.
-2. For a quick local run without Docker/MySQL, use the checked-in `.env` defaults (`SQLite` plugin storage), install backend packages with `python -m pip install -r backend/requirements.txt`, then run `cd backend; python -m uvicorn app.main:app --reload --port 8002`.
+2. For a quick local run without Docker/MySQL, use the checked-in `.env` defaults (`SQLite` plugin storage), install backend packages (Python 3.12 to 3.14 on Windows, macOS or Linux; no C++ build tools needed) with `python -m pip install -r backend/requirements.txt`, then run `cd backend; python -m uvicorn app.main:app --reload --port 8002`.
 3. In another terminal run `cd frontend; npm install; npm run dev:local` while editing, or run `npm run build; npm run start:local` for production mode. Do not run `next build` while the dev server is using the same `.next` folder; stop the dev server first.
 4. Open `http://localhost:3000`. Backend docs: `http://localhost:8002/docs`. With Ollama running locally, pull a model using `ollama pull qwen2.5:3b`.
 5. For the container setup, set `DATABASE_URL=mysql+pymysql://querypilot:<password>@mysql:3306/querypilot` and `OLLAMA_BASE_URL=http://ollama:11434`, then run `docker compose up --build` and `docker compose exec ollama ollama pull qwen2.5:3b`.
