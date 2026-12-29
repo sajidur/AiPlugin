@@ -1,0 +1,556 @@
+import json
+import secrets
+import re
+import time
+from datetime import date, datetime
+from decimal import Decimal
+from urllib.parse import urlparse
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+from . import models
+from .ai import compile_plan, humanize, plan
+from .learning import recall, record
+from .navigation import clean_path, current_path, match_pages, navigation_target, page_link, remember_pages
+from .config import settings
+from .connectors import discover_api, discover_database_schema, fetch_api, fetch_mysql, fetch_oracle, fetch_sqlserver, normalize_api_base
+from .db import Base, engine, get_db
+from .schemas import DiscoveryRequest, EndpointSelection, FeedbackRequest, PageCreate, PageUpdate, PolicyCreate, SearchRequest, SearchResponse, SourceCreate, TelemetryBatch, TokenRequest, WorkspaceCreate
+from .security import get_identity, issue_token
+
+models.Base.metadata.create_all(bind=engine)
+app = FastAPI(title="QueryPilot API", version="0.1.0", description="Standalone AI search and reporting plugin")
+origins = [origin.strip() for origin in settings.backend_cors_origins.split(",") if origin.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
+                   allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type"],
+                   expose_headers=["Content-Length"])
+
+
+@app.get("/")
+def root():
+    return {"name": "AiPlugin", "status": "running", "docs": "/docs", "health": "/health"}
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "ai": "ollama", "database": "sqlite" if settings.database_url.startswith("sqlite") else "mysql",
+            "sql_planner": "structured-v6", "navigation": True, "learning": settings.search_learning_enabled}
+
+
+@app.post("/api/workspaces")
+def create_workspace(body: WorkspaceCreate, db: Session = Depends(get_db)):
+    workspace = models.Workspace(name=body.name, public_id=secrets.token_urlsafe(18))
+    db.add(workspace); db.commit(); db.refresh(workspace)
+    return {"id": workspace.id, "name": workspace.name, "public_id": workspace.public_id}
+
+
+@app.get("/api/workspaces")
+def list_workspaces(db: Session = Depends(get_db)):
+    return [{"id": w.id, "name": w.name, "public_id": w.public_id} for w in db.scalars(select(models.Workspace)).all()]
+
+
+def workspace_or_404(db: Session, public_id: str):
+    workspace = db.scalar(select(models.Workspace).where(models.Workspace.public_id == public_id))
+    if not workspace:
+        raise HTTPException(404, "Workspace not found")
+    return workspace
+
+
+@app.post("/api/discovery/openapi")
+async def discover_openapi(body: DiscoveryRequest):
+    try:
+        return await discover_api(body.base_url, body.credential)
+    except Exception as exc:
+        raise HTTPException(422, str(exc)[:240]) from exc
+
+
+@app.post("/api/workspaces/{public_id}/discovered-api")
+def save_discovered_api(public_id: str, body: EndpointSelection, db: Session = Depends(get_db)):
+    workspace = workspace_or_404(db, public_id)
+    if len(body.endpoints) > 100:
+        raise HTTPException(422, "Select at most 100 endpoints")
+    endpoints = []
+    try:
+        for item in body.endpoints:
+            method = str(item.get("method", "")).upper()
+            path = str(item.get("path", ""))
+            if method not in {"GET", "POST"} or not path.startswith("/") or ".." in path:
+                raise ValueError("Only safe GET/POST absolute paths can be configured")
+            endpoints.append({"base_url": item.get("_base_url"), "name": str(item.get("name", f"{method} {path}"))[:120], "method": method,
+                              "path": path, "description": str(item.get("description", ""))[:1000],
+                              "parameters": item.get("parameters", [])[:30],
+                              "response_key": item.get("response_key")})
+        base = normalize_api_base(str(body.endpoints[0].get("_base_url") or "")) if body.endpoints[0].get("_base_url") else None
+    except Exception as exc:
+        raise HTTPException(422, str(exc)) from exc
+    # The admin repeats the discovered, validated origin when saving the reviewed endpoint list.
+    if not base:
+        raise HTTPException(422, "Missing validated API base URL")
+    from .connectors import validate_public_http_url
+    try:
+        base = validate_public_http_url(base)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    encrypted = Fernet(settings.effective_credential_key.encode()).encrypt(body.credential.encode()).decode() if body.credential else None
+    source = models.DataSource(workspace_id=workspace.id, name=body.name, kind="api",
+                               config={"base_url": base, "discovered": True, "auth_mode": body.auth_mode,
+                                       "forward_user_id": body.forward_user_id,
+                                       "forward_roles": body.forward_roles,
+                                       "forward_attributes": body.forward_attributes}, secret_ciphertext=encrypted)
+    db.add(source); db.flush()
+    for item in endpoints:
+        db.add(models.Endpoint(source_id=source.id, name=item["name"], method=item["method"], path=item["path"],
+                                description=item["description"], response_key=item.get("response_key"),
+                                schema_info={"parameters": item["parameters"]}))
+    db.commit(); db.refresh(source)
+    return {"id": source.id, "name": source.name, "kind": source.kind, "enabled": source.enabled,
+            "config": source.config, "endpoints": len(endpoints)}
+
+
+@app.get("/api/workspaces/{public_id}/endpoints")
+def list_endpoints(public_id: str, db: Session = Depends(get_db)):
+    workspace = workspace_or_404(db, public_id)
+    sources = db.scalars(select(models.DataSource).where(models.DataSource.workspace_id == workspace.id)).all()
+    ids = [s.id for s in sources]
+    items = db.scalars(select(models.Endpoint).where(models.Endpoint.source_id.in_(ids or [-1]))).all()
+    return [{"id": e.id, "source_id": e.source_id, "name": e.name, "method": e.method,
+             "path": e.path, "description": e.description, "enabled": e.enabled,
+             "parameters": (e.schema_info or {}).get("parameters", [])} for e in items]
+
+
+@app.post("/api/telemetry/events")
+def ingest_telemetry(body: TelemetryBatch, request: Request, db: Session = Depends(get_db)):
+    # Browser telemetry is anonymous and is only for aggregate route diagnostics. Never trust
+    # user IDs or permission claims supplied by the snippet; those come from signed search tokens.
+    workspace = workspace_or_404(db, body.workspace_id)
+    origin = request.headers.get("origin", "")
+    if origin and origin not in origins:
+        raise HTTPException(403, "Origin is not allowed")
+    for event in body.events:
+        method = (event.method or "").upper()
+        if method and method not in {"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"}:
+            continue
+        route = (event.route or "")[:500]
+        if "?" in route or "@" in route:
+            route = route.split("?", 1)[0]
+        db.add(models.TelemetryRecord(workspace_id=workspace.id, actor_id=None,
+                                      event_type=event.type[:40], route=route or None,
+                                      method=method or None, status=event.status,
+                                      duration_ms=max(0, min(event.duration_ms or 0, 3_600_000)),
+                                      detail={"page": (event.page or "")[:300], "event": (event.event or "")[:80]}))
+    db.commit()
+    return {"accepted": len(body.events), "identity": "anonymous"}
+
+
+@app.get("/api/workspaces/{public_id}/observed-endpoints")
+def observed_endpoints(public_id: str, db: Session = Depends(get_db)):
+    """Return route/method metadata learned from frontend requests; never includes headers or bodies."""
+    workspace = workspace_or_404(db, public_id)
+    records = db.scalars(select(models.TelemetryRecord).where(
+        models.TelemetryRecord.workspace_id == workspace.id,
+        models.TelemetryRecord.event_type == "api_request").order_by(models.TelemetryRecord.created_at.desc()).limit(5000)).all()
+    grouped: dict[tuple[str, str], dict] = {}
+    for record in records:
+        route = (record.route or "")[:500]
+        method = (record.method or "GET").upper()
+        if not route or route.startswith("/api/telemetry/") or "/api/search" in route or "/api/tokens" in route:
+            continue
+        key = (method, route)
+        item = grouped.setdefault(key, {"method": method, "route": route, "request_count": 0,
+                                        "last_status": record.status, "last_seen": record.created_at.isoformat() if record.created_at else None,
+                                        "avg_duration_ms": 0, "_duration_total": 0})
+        item["request_count"] += 1
+        item["_duration_total"] += record.duration_ms or 0
+    result = []
+    for item in grouped.values():
+        item["avg_duration_ms"] = round(item.pop("_duration_total") / max(item["request_count"], 1))
+        result.append(item)
+    return sorted(result, key=lambda x: (x["request_count"], x["route"]), reverse=True)
+
+
+@app.post("/api/workspaces/{public_id}/sources")
+def create_source(public_id: str, body: SourceCreate, db: Session = Depends(get_db)):
+    workspace = workspace_or_404(db, public_id)
+    if body.kind == "api":
+        from .connectors import validate_public_http_url
+        try:
+            body.config["base_url"] = validate_public_http_url(body.config["base_url"])
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+    if body.kind in {"mysql", "sqlserver", "oracle"} and (not body.config.get("url") or not body.config.get("tables")):
+        raise HTTPException(422, "Database URL and allowlisted tables are required")
+    encrypted = Fernet(settings.effective_credential_key.encode()).encrypt(body.credential.encode()).decode() if body.credential else None
+    source = models.DataSource(workspace_id=workspace.id, name=body.name, kind=body.kind,
+                               config=body.config, secret_ciphertext=encrypted)
+    db.add(source); db.commit(); db.refresh(source)
+    return {"id": source.id, "name": source.name, "kind": source.kind, "config": source.config, "enabled": source.enabled}
+
+
+@app.get("/api/workspaces/{public_id}/sources")
+def list_sources(public_id: str, db: Session = Depends(get_db)):
+    workspace = workspace_or_404(db, public_id)
+    rows = db.scalars(select(models.DataSource).where(models.DataSource.workspace_id == workspace.id)).all()
+    return [{"id": r.id, "name": r.name, "kind": r.kind, "config": r.config, "enabled": r.enabled} for r in rows]
+
+
+@app.put("/api/workspaces/{public_id}/sources/{source_id}")
+def update_source(public_id: str, source_id: int, body: SourceCreate, db: Session = Depends(get_db)):
+    workspace = workspace_or_404(db, public_id)
+    source = db.scalar(select(models.DataSource).where(
+        models.DataSource.id == source_id, models.DataSource.workspace_id == workspace.id))
+    if not source:
+        raise HTTPException(404, "Data source not found")
+    if body.kind == "api":
+        from .connectors import validate_public_http_url
+        try:
+            body.config["base_url"] = validate_public_http_url(body.config["base_url"])
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+    if body.kind in {"mysql", "sqlserver", "oracle"} and (not body.config.get("url") or not body.config.get("tables")):
+        raise HTTPException(422, "Database URL and allowlisted tables are required")
+    # An empty credential means retain the currently encrypted secret.
+    if body.credential:
+        source.secret_ciphertext = Fernet(settings.effective_credential_key.encode()).encrypt(body.credential.encode()).decode()
+    source.name = body.name
+    source.kind = body.kind
+    source.config = body.config
+    db.commit(); db.refresh(source)
+    return {"id": source.id, "name": source.name, "kind": source.kind, "config": source.config, "enabled": source.enabled}
+
+
+@app.post("/api/workspaces/{public_id}/policies")
+def upsert_policy(public_id: str, body: PolicyCreate, db: Session = Depends(get_db)):
+    workspace = workspace_or_404(db, public_id)
+    policy = db.scalar(select(models.Policy).where(models.Policy.workspace_id == workspace.id, models.Policy.role == body.role))
+    if not policy:
+        policy = models.Policy(workspace_id=workspace.id, role=body.role); db.add(policy)
+    policy.allowed_source_ids = body.allowed_source_ids
+    policy.allowed_reports = body.allowed_reports
+    policy.row_filter = body.row_filter
+    policy.user_attribute_rules = body.user_attribute_rules
+    db.commit()
+    return {"role": policy.role, "allowed_source_ids": policy.allowed_source_ids,
+            "allowed_reports": policy.allowed_reports, "row_filter": policy.row_filter,
+            "user_attribute_rules": policy.user_attribute_rules}
+
+
+@app.post("/api/tokens")
+def create_token(body: TokenRequest):
+    # For demo/admin bootstrapping only. Production should use a separately protected host-app signer.
+    return {"access_token": issue_token(body.workspace_id, body.user_id, body.roles, body.attributes, body.api_tokens), "token_type": "bearer", "expires_in": 600}
+
+
+def decrypt_credential(ciphertext: str | None) -> str | None:
+    if not ciphertext:
+        return None
+    try:
+        return Fernet(settings.effective_credential_key.encode()).decrypt(ciphertext.encode()).decode()
+    except (InvalidToken, ValueError) as exc:
+        raise HTTPException(500, "Could not decrypt configured source credential") from exc
+
+
+def safe_database_error(exc: Exception, config: dict, dialect: str) -> str:
+    """Return useful connection diagnostics without exposing URL credentials or SQL."""
+    raw = str(exc)
+    raw = re.sub(r"(://[^:/@]+:)[^@/]+@", r"\1[redacted]@", raw)
+    raw = re.sub(r"(?i)(password\s*[=:]\s*)[^\s,;]+", r"\1[redacted]", raw)
+    if dialect == "oracle" and "10013" in raw:
+        parsed = urlparse(config.get("url", ""))
+        host = parsed.hostname or "(host missing)"
+        port = parsed.port or 1521
+        return (f"Oracle TCP socket access was denied by Windows (WinError 10013) while connecting to "
+                f"{host}:{port}. This happens before Oracle authentication, so check the Windows "
+                "firewall or endpoint-security rules for the Python process running AiPlugin. "
+                "Test-NetConnection only verifies PowerShell's network access. Restart AiPlugin "
+                "after changing firewall rules. Underlying driver message: " + raw[:500])
+    return raw[:800]
+
+
+SQL_SOURCE_KINDS = {"mysql", "sqlserver", "oracle"}
+
+
+def _field_type(value) -> str:
+    if isinstance(value, bool):
+        return "text"
+    if isinstance(value, (int, float, Decimal)):
+        return "number"
+    if isinstance(value, (datetime, date)):
+        return "date"
+    return "text"
+
+
+def _result_fields(rows: list, planned: list[dict] | None) -> list[dict]:
+    """Display metadata (key, label, type) for each result column, matched to the keys the driver returned."""
+    keys = list(rows[0].keys()) if rows and isinstance(rows[0], dict) else [f["key"] for f in planned or []]
+    by_key = {str(f["key"]).lower(): f for f in planned or []}
+    fields = []
+    for key in keys:
+        known = by_key.get(str(key).lower())
+        if known:
+            fields.append({**known, "key": key})
+            continue
+        sample = next((row.get(key) for row in rows if isinstance(row, dict) and row.get(key) is not None), None)
+        fields.append({"key": key, "label": humanize(str(key)), "type": _field_type(sample)})
+    return fields
+
+
+def _ensure_schema(db: Session, db_source: models.DataSource) -> None:
+    """Cache column metadata for the allowlisted tables; the planner can only choose real columns."""
+    configured = db_source.config.get("tables", [])
+    wildcard = "*" in configured
+    wanted = {str(t).lower() for t in configured if t != "*"}
+    cached = {str(t.get("name", "")).lower() for t in db_source.config.get("schema") or [] if isinstance(t, dict)}
+    if not wildcard and cached and wanted <= cached:
+        return
+    try:
+        schema = discover_database_schema(db_source.config, decrypt_credential(db_source.secret_ciphertext), db_source.kind)
+    except Exception as exc:
+        raise HTTPException(400, f"Could not read database schema for source '{db_source.name}': "
+                                f"{safe_database_error(exc, db_source.config, db_source.kind)}") from exc
+    if not wildcard:
+        schema = [table for table in schema if table["name"].lower() in wanted]
+    if not schema:
+        raise HTTPException(422, f"No readable tables were found in source '{db_source.name}'. Check the database user and schema.")
+    db_source.config = {**db_source.config, "tables": [t["name"] for t in schema] if wildcard else configured, "schema": schema}
+    db.add(db_source)
+
+
+async def _run_plan(plan_data: dict, sources: list, endpoint_by_id: dict, identity: dict) -> tuple:
+    chosen_endpoint = endpoint_by_id.get(plan_data.get("source_id"))
+    source = next((s for s in sources if (chosen_endpoint and s.id == chosen_endpoint.source_id) or s.id == plan_data.get("source_id")), None)
+    if not source:
+        raise HTTPException(422, "The planner did not select an authorized source")
+    query = str(plan_data.get("query", "")).strip()
+    if source.kind in SQL_SOURCE_KINDS and not re.match(r"select\s", query, re.IGNORECASE):
+        planner_error = plan_data.get("planner_error") or "the model did not return a query plan"
+        raise HTTPException(422, f"Ollama could not return a valid query plan. Planner diagnostic: {planner_error}.")
+    roles, claims = identity.get("roles", []), identity.get("attributes", {})
+    try:
+        if source.kind == "api":
+            if source.config.get("discovered") and not chosen_endpoint:
+                raise ValueError("Planner must select a configured endpoint")
+            rows = await fetch_api(source.config, decrypt_credential(source.secret_ciphertext),
+                                   {"path": chosen_endpoint.path, "method": chosen_endpoint.method,
+                                    "response_key": chosen_endpoint.response_key,
+                                    "parameters": (chosen_endpoint.schema_info or {}).get("parameters", [])} if chosen_endpoint else None,
+                                   {"user_id": identity.get("sub"), "roles": roles, "attributes": claims,
+                                    "upstream_token": (identity.get("api_tokens") or {}).get(str(source.id))})
+        else:
+            fetch = {"sqlserver": fetch_sqlserver, "oracle": fetch_oracle}.get(source.kind, fetch_mysql)
+            rows = fetch(source.config, decrypt_credential(source.secret_ciphertext), query, plan_data.get("params") or {})
+    except Exception as exc:
+        raise HTTPException(400, f"Source query failed: {str(exc)[:240]}") from exc
+    return source, rows
+
+
+@app.post("/api/search", response_model=SearchResponse)
+async def search(body: SearchRequest, request: Request, db: Session = Depends(get_db)):
+    started = time.perf_counter()
+    identity = get_identity(request)
+    if identity.get("workspace") != body.workspace_id:
+        raise HTTPException(403, "Token workspace mismatch")
+    workspace = workspace_or_404(db, body.workspace_id)
+    roles = identity.get("roles", [])
+    elapsed = lambda: round((time.perf_counter() - started) * 1000)
+
+    # Learn the host app's menu from the page the question was asked on, then handle "open X page"
+    # instantly (no model call). Opening a page grants nothing: the host app still checks access.
+    remember_pages(db, workspace.id, body.page, roles)
+    page_path = current_path(body.page)
+    navigation = navigation_target(body.question)
+    if navigation:
+        target, explicit = navigation
+        current_links = {clean_path(link.href) for link in body.page.links} if body.page else set()
+        best, others = match_pages(db, workspace.id, target, roles, current_links)
+        if best or explicit:
+            record(db, workspace.id, identity["sub"], body.question, source_id=None, plan=None, sql=None,
+                   status="ok" if best else "error", error=None if best else "no matching page",
+                   row_count=None, duration_ms=elapsed(), planner="navigation", page_path=page_path)
+            if best:
+                return SearchResponse(answer=f"Opening {best.label}.", action="navigate", navigation=page_link(best),
+                                      suggestions=[page_link(p) for p in others], planner="navigation",
+                                      duration_ms=elapsed())
+            answer = (f"I couldn't find a page called “{target}”."
+                      + (" Did you mean one of these?" if others else
+                         " Open it once from the app's menu so the assistant can learn it."))
+            return SearchResponse(answer=answer, action="message", suggestions=[page_link(p) for p in others],
+                                  planner="navigation", duration_ms=elapsed())
+
+    sources = db.scalars(select(models.DataSource).where(models.DataSource.workspace_id == workspace.id,
+                                                          models.DataSource.enabled.is_(True))).all()
+    policies = db.scalars(select(models.Policy).where(models.Policy.workspace_id == workspace.id,
+                                                       models.Policy.role.in_(roles or ["__none__"]))).all()
+    claims = identity.get("attributes", {})
+    policies = [p for p in policies if all(claims.get(key) == value for key, value in (p.user_attribute_rules or {}).items())]
+    allowed_ids = set().union(*(set(p.allowed_source_ids or []) for p in policies)) if policies else set()
+    sources = [s for s in sources if s.id in allowed_ids]
+    if not sources:
+        raise HTTPException(403, "No data sources are permitted for this user")
+    for db_source in sources:
+        if db_source.kind in SQL_SOURCE_KINDS:
+            _ensure_schema(db, db_source)
+    db.commit()
+    endpoints = db.scalars(select(models.Endpoint).where(models.Endpoint.source_id.in_([s.id for s in sources]),
+                                                          models.Endpoint.enabled.is_(True))).all()
+    endpoint_by_id = {e.id: e for e in endpoints}
+    metadata = [{"id": e.id, "source_id": e.source_id, "name": e.name, "kind": "api",
+                 "method": e.method, "path": e.path, "description": e.description,
+                 "parameters": (e.schema_info or {}).get("parameters", [])}
+                for e in endpoints]
+    metadata += [{"id": s.id, "name": s.name, "kind": "api", "base_url": s.config.get("base_url"),
+                  "path": s.config.get("path", "/"), "method": s.config.get("method", "GET"),
+                  "description": s.config.get("description", "")}
+                 for s in sources if s.kind == "api" and not s.config.get("discovered")]
+    for s in sources:
+        if s.kind in SQL_SOURCE_KINDS:
+            allowlisted = {str(t).lower() for t in s.config.get("tables", [])}
+            metadata.append({"id": s.id, "name": s.name, "kind": s.kind,
+                             "tables": [t for t in s.config.get("schema", []) if str(t.get("name", "")).lower() in allowlisted]})
+
+    # A repeated question that worked before reuses its plan (no model call); similar ones become examples.
+    # The page the question was asked on is a hint for which tables it is about ("pending ones here").
+    context = " ".join(part for part in (body.page.title if body.page else "", page_path or "") if part)
+    reuse, examples = recall(db, workspace.id, body.question, {s.id for s in sources if s.kind in SQL_SOURCE_KINDS},
+                             page_path)
+    plan_data, planner = (compile_plan(reuse, metadata) if reuse else None), "reused"
+    if not plan_data:
+        plan_data, planner = await plan(body.question, metadata, examples, context), "model"
+
+    def log(status: str, error: str | None = None, source_id: int | None = None, row_count: int | None = None):
+        return record(db, workspace.id, identity["sub"], body.question, source_id=source_id,
+                      plan=plan_data.get("plan"), sql=plan_data.get("query") or None, status=status, error=error,
+                      row_count=row_count, duration_ms=elapsed(), planner=planner, page_path=page_path)
+
+    try:
+        source, rows = await _run_plan(plan_data, sources, endpoint_by_id, identity)
+    except HTTPException as exc:
+        log("error", str(exc.detail), plan_data.get("source_id"))
+        raise
+    search_id = log("ok", source_id=source.id, row_count=len(rows))
+    audit = models.AuditEvent(workspace_id=workspace.id, actor_id=identity["sub"], action="search",
+                              detail={"source_id": source.id, "question_length": len(body.question), "rows": len(rows)})
+    db.add(audit); db.commit()
+    fields = _result_fields(rows, plan_data.get("fields"))
+    return SearchResponse(answer=plan_data.get("explanation", "Results from the connected source."),
+                          rows=rows, columns=[f["key"] for f in fields], fields=fields, sources=[source.name],
+                          chart=plan_data.get("chart"), search_id=search_id, row_count=len(rows), planner=planner,
+                          duration_ms=round((time.perf_counter() - started) * 1000))
+
+
+@app.post("/api/search/{search_id}/feedback")
+def search_feedback(search_id: int, body: FeedbackRequest, request: Request, db: Session = Depends(get_db)):
+    """Thumbs up/down from the user who ran the search; a thumbs-down stops that plan being reused."""
+    identity = get_identity(request)
+    if identity.get("workspace") != body.workspace_id:
+        raise HTTPException(403, "Token workspace mismatch")
+    workspace = workspace_or_404(db, body.workspace_id)
+    entry = db.get(models.SearchLog, search_id)
+    if not entry or entry.workspace_id != workspace.id or entry.actor_id != identity.get("sub"):
+        raise HTTPException(404, "Search not found")
+    entry.feedback = 1 if body.helpful else -1
+    db.commit()
+    return {"search_id": entry.id, "feedback": entry.feedback}
+
+
+def _require_admin(request: Request, public_id: str) -> None:
+    identity = get_identity(request)
+    if identity.get("workspace") != public_id or "admin" not in (identity.get("roles") or []):
+        raise HTTPException(403, "An admin token for this workspace is required")
+
+
+@app.get("/api/workspaces/{public_id}/search-history")
+def search_history(public_id: str, request: Request, limit: int = 200, db: Session = Depends(get_db)):
+    """Recent searches and learning stats for admins. Questions can be sensitive, so a token is required."""
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    in_workspace = models.SearchLog.workspace_id == workspace.id
+
+    def count(*conditions) -> int:
+        return db.scalar(select(func.count()).select_from(models.SearchLog).where(in_workspace, *conditions)) or 0
+
+    entries = db.scalars(select(models.SearchLog).where(in_workspace).order_by(models.SearchLog.id.desc())
+                         .limit(max(1, min(limit, 1000)))).all()
+    return {"learning_enabled": settings.search_learning_enabled,
+            "retention_days": settings.search_log_retention_days,
+            "summary": {"searches": count(), "succeeded": count(models.SearchLog.status == "ok"),
+                        "failed": count(models.SearchLog.status == "error"),
+                        "reused": count(models.SearchLog.planner == "reused"),
+                        "helpful": count(models.SearchLog.feedback == 1),
+                        "not_helpful": count(models.SearchLog.feedback == -1)},
+            "searches": [{"id": e.id, "question": e.question, "status": e.status, "error": e.error,
+                          "table": e.plan.get("table") if isinstance(e.plan, dict) else None,
+                          "row_count": e.row_count, "duration_ms": e.duration_ms, "planner": e.planner,
+                          "feedback": e.feedback, "created_at": e.created_at.isoformat() if e.created_at else None}
+                         for e in entries]}
+
+
+@app.get("/api/workspaces/{public_id}/training-data.jsonl")
+def training_data(public_id: str, request: Request, db: Session = Depends(get_db)):
+    """Question -> plan -> SQL pairs that worked (minus thumbs-down), for fine-tuning on a GPU machine."""
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    entries = db.scalars(select(models.SearchLog).where(models.SearchLog.workspace_id == workspace.id,
+                                                        models.SearchLog.status == "ok")
+                         .order_by(models.SearchLog.id)).all()
+    lines = [json.dumps({"question": e.question, "plan": e.plan, "sql": e.sql_text, "helpful": e.feedback == 1})
+             for e in entries if isinstance(e.plan, dict) and e.plan.get("table") and e.feedback != -1]
+    return PlainTextResponse("".join(line + "\n" for line in lines), media_type="application/x-ndjson",
+                             headers={"Content-Disposition": 'attachment; filename="querypilot-training.jsonl"'})
+
+
+def _page_item(page_row: models.AppPage) -> dict:
+    return {"id": page_row.id, "label": page_row.label, "path": page_row.path, "source": page_row.source,
+            "roles": page_row.roles or [], "enabled": page_row.enabled,
+            "last_seen": page_row.last_seen.isoformat() if page_row.last_seen else None}
+
+
+@app.get("/api/workspaces/{public_id}/pages")
+def list_pages(public_id: str, db: Session = Depends(get_db)):
+    """Host-app pages learned from menus (or added by an admin) that "open … page" can navigate to."""
+    workspace = workspace_or_404(db, public_id)
+    rows = db.scalars(select(models.AppPage).where(models.AppPage.workspace_id == workspace.id)
+                      .order_by(models.AppPage.label)).all()
+    return [_page_item(p) for p in rows]
+
+
+@app.post("/api/workspaces/{public_id}/pages")
+def add_page(public_id: str, body: PageCreate, request: Request, db: Session = Depends(get_db)):
+    """Add or overwrite a page by hand, e.g. for menus built from buttons rather than links."""
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    path = clean_path(body.path)
+    if not path:
+        raise HTTPException(422, "Use a path within the app, starting with /")
+    page_row = db.scalar(select(models.AppPage).where(models.AppPage.workspace_id == workspace.id,
+                                                      models.AppPage.path == path))
+    if page_row is None:
+        page_row = models.AppPage(workspace_id=workspace.id, path=path)
+        db.add(page_row)
+    page_row.label, page_row.source, page_row.enabled = body.label.strip(), "manual", True
+    page_row.roles = sorted({r.strip() for r in body.roles if r.strip()})  # empty = everyone
+    db.commit()
+    return _page_item(page_row)
+
+
+@app.put("/api/workspaces/{public_id}/pages/{page_id}")
+def update_page(public_id: str, page_id: int, body: PageUpdate, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    page_row = db.get(models.AppPage, page_id)
+    if not page_row or page_row.workspace_id != workspace.id:
+        raise HTTPException(404, "Page not found")
+    page_row.enabled = body.enabled
+    db.commit()
+    return _page_item(page_row)
+
+
+@app.get("/api/workspaces/{public_id}/policies")
+def list_policies(public_id: str, db: Session = Depends(get_db)):
+    workspace = workspace_or_404(db, public_id)
+    policies = db.scalars(select(models.Policy).where(models.Policy.workspace_id == workspace.id)).all()
+    return [{"role": p.role, "allowed_source_ids": p.allowed_source_ids,
+             "allowed_reports": p.allowed_reports, "row_filter": p.row_filter,
+             "user_attribute_rules": p.user_attribute_rules} for p in policies]

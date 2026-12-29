@@ -1,0 +1,6239 @@
+{
+ "results": [
+  {
+   "arm": "original",
+   "id": "L1",
+   "type": "List",
+   "question": "Which loan requests are still pending?",
+   "correct": false,
+   "ran": true,
+   "seconds": 17.3,
+   "sql": "SELECT request_no, request_date, loan_amount, emp_name, status, department FROM loan_requests ORDER BY request_date LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "request_no",
+     "request_date",
+     "loan_amount",
+     "emp_name",
+     "status",
+     "department"
+    ],
+    "filters": [],
+    "order_by": "request_date",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "L2",
+   "type": "List",
+   "question": "List suppliers in Dhaka",
+   "correct": false,
+   "ran": true,
+   "seconds": 17.2,
+   "sql": "SELECT supplier_name, status, city, country, credit_days, id FROM suppliers LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "suppliers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "supplier_name",
+     "status",
+     "city",
+     "country",
+     "credit_days",
+     "id"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "L3",
+   "type": "List",
+   "question": "Show employees in the Production department",
+   "correct": false,
+   "ran": true,
+   "seconds": 18.0,
+   "sql": "SELECT emp_code, emp_name, joining_date, status, designation, basic_salary FROM employees LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "emp_code",
+     "emp_name",
+     "joining_date",
+     "status",
+     "designation",
+     "basic_salary"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "L4",
+   "type": "List",
+   "question": "purchase orders above 900000",
+   "correct": false,
+   "ran": true,
+   "seconds": 16.0,
+   "sql": "SELECT total_amount FROM purchase_orders LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "L6",
+   "type": "List",
+   "question": "stock items with balance below 50",
+   "correct": false,
+   "ran": true,
+   "seconds": 19.2,
+   "sql": "SELECT item_code, item_name, balance_qty FROM stock_balance LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "stock_balance",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "item_code",
+     "item_name",
+     "balance_qty"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "T1",
+   "type": "Total",
+   "question": "How many employees are active?",
+   "correct": false,
+   "ran": true,
+   "seconds": 17.4,
+   "sql": "SELECT COUNT(*) AS row_count FROM employees LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "T2",
+   "type": "Total",
+   "question": "What was our total sales order amount in 2025?",
+   "correct": false,
+   "ran": true,
+   "seconds": 21.3,
+   "sql": "SELECT SUM(total_amount) AS sum_total_amount FROM sales_orders LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "T4",
+   "type": "Total",
+   "question": "How many leave applications are approved?",
+   "correct": false,
+   "ran": true,
+   "seconds": 21.1,
+   "sql": "SELECT COUNT(*) AS row_count FROM leave_applications LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "T6",
+   "type": "Total",
+   "question": "total machine downtime minutes in 2026",
+   "correct": true,
+   "ran": true,
+   "seconds": 26.5,
+   "sql": "SELECT SUM(minutes) AS sum_minutes FROM machine_downtime WHERE downtime_date >= :p0 LIMIT 200",
+   "params": {
+    "p0": "2026-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "machine_downtime",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "minutes"
+    ],
+    "filters": [
+     {
+      "column": "downtime_date",
+      "op": ">=",
+      "value": "2026"
+     }
+    ],
+    "order_by": "downtime_date",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "P1",
+   "type": "Trend",
+   "question": "monthly sales order amount in 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 22.5,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y-%m') AS order_date_month, SUM(total_amount) AS sum_total_amount FROM sales_orders GROUP BY DATE_FORMAT(order_date, '%Y-%m') ORDER BY order_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "P3",
+   "type": "Trend",
+   "question": "purchase order amount by month for 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 27.5,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y-%m') AS order_date_month, SUM(total_amount) AS sum_total_amount FROM purchase_orders GROUP BY DATE_FORMAT(order_date, '%Y-%m') ORDER BY order_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "P4",
+   "type": "Trend",
+   "question": "daily machine downtime minutes in 2026-11",
+   "correct": false,
+   "ran": true,
+   "seconds": 18.1,
+   "sql": "SELECT DATE_FORMAT(downtime_date, '%Y-%m-%d') AS downtime_date_day, SUM(minutes) AS sum_minutes FROM machine_downtime GROUP BY DATE_FORMAT(downtime_date, '%Y-%m-%d') ORDER BY downtime_date_day LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "machine_downtime",
+    "group_by": "downtime_date",
+    "total": "sum",
+    "columns": [
+     "minutes"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "day"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "P5",
+   "type": "Trend",
+   "question": "monthly number of loan requests in 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 39.0,
+   "sql": "SELECT DATE_FORMAT(request_date, '%Y-%m') AS request_date_month, COUNT(*) AS row_count FROM loan_requests GROUP BY DATE_FORMAT(request_date, '%Y-%m') ORDER BY request_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "request_date",
+    "total": "count",
+    "columns": [
+     "request_no"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "C1",
+   "type": "Comparison",
+   "question": "compare sales order amount 2024 vs 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 46.1,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y') AS order_date_year, SUM(total_amount) AS sum_total_amount FROM sales_orders GROUP BY DATE_FORMAT(order_date, '%Y') ORDER BY order_date_year LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "year"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "C2",
+   "type": "Comparison",
+   "question": "compare total supplier payment amount of Cash vs Cheque",
+   "correct": false,
+   "ran": true,
+   "seconds": 46.1,
+   "sql": "SELECT payment_mode, SUM(amount) AS sum_amount FROM supplier_payments GROUP BY payment_mode ORDER BY sum_amount DESC LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "payment_mode",
+    "total": "sum",
+    "columns": [
+     "amount",
+     "payment_mode"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "L7",
+   "type": "List",
+   "question": "Show rejected leave applications from the HR department",
+   "correct": false,
+   "ran": true,
+   "seconds": 55.0,
+   "sql": "SELECT status FROM leave_applications WHERE UPPER(status) = :p0 LIMIT 100",
+   "params": {
+    "p0": "REJECTED"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "rejected"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "L8",
+   "type": "List",
+   "question": "customers in the West region",
+   "correct": false,
+   "ran": true,
+   "seconds": 44.2,
+   "sql": "SELECT customer_name, region, status, credit_limit, id FROM customers ORDER BY customer_name LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "customers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "customer_name",
+     "region",
+     "status",
+     "credit_limit",
+     "id"
+    ],
+    "filters": [],
+    "order_by": "customer_name",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "L9",
+   "type": "List",
+   "question": "Which suppliers are blocked?",
+   "correct": false,
+   "ran": true,
+   "seconds": 50.0,
+   "sql": "SELECT supplier_name, status, city, country, credit_days, id FROM suppliers LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "suppliers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "supplier_name",
+     "status",
+     "city",
+     "country",
+     "credit_days",
+     "id"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "L10",
+   "type": "List",
+   "question": "loan requests over 190000",
+   "correct": false,
+   "ran": true,
+   "seconds": 51.1,
+   "sql": "SELECT request_no, request_date, loan_amount, emp_name, status, department FROM loan_requests ORDER BY loan_amount LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "request_no",
+     "request_date",
+     "loan_amount",
+     "emp_name",
+     "status",
+     "department"
+    ],
+    "filters": [],
+    "order_by": "loan_amount",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "L12",
+   "type": "List",
+   "question": "items in the Dyes category",
+   "correct": false,
+   "ran": true,
+   "seconds": 69.5,
+   "sql": "SELECT item_code, item_name, category, unit_price, reorder_level, id FROM items LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "items",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "item_code",
+     "item_name",
+     "category",
+     "unit_price",
+     "reorder_level",
+     "id"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "T7",
+   "type": "Total",
+   "question": "How many purchase orders are still open?",
+   "correct": false,
+   "ran": true,
+   "seconds": 63.1,
+   "sql": "SELECT COUNT(*) AS row_count FROM purchase_orders LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "T8",
+   "type": "Total",
+   "question": "total supplier payments made in cash",
+   "correct": false,
+   "ran": true,
+   "seconds": 52.7,
+   "sql": "SELECT SUM(amount) AS sum_amount FROM supplier_payments LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "T10",
+   "type": "Total",
+   "question": "number of sales invoices that are unpaid",
+   "correct": false,
+   "ran": true,
+   "seconds": 57.7,
+   "sql": "SELECT COUNT(*) AS row_count FROM sales_invoices LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_invoices",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "invoice_no",
+     "invoice_date",
+     "net_amount",
+     "paid_amount",
+     "customer_name",
+     "due_date"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "T11",
+   "type": "Total",
+   "question": "maximum basic salary in the Stores department",
+   "correct": false,
+   "ran": true,
+   "seconds": 46.0,
+   "sql": "SELECT MAX(basic_salary) AS max_basic_salary FROM employees LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "max",
+    "columns": [
+     "basic_salary"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": true,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "T12",
+   "type": "Total",
+   "question": "total leave days in 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 54.1,
+   "sql": "SELECT SUM(days) AS sum_days FROM leave_applications LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "days"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "P6",
+   "type": "Trend",
+   "question": "monthly supplier payment amount in 2024",
+   "correct": false,
+   "ran": true,
+   "seconds": 62.9,
+   "sql": "SELECT DATE_FORMAT(payment_date, '%Y-%m') AS payment_date_month, SUM(amount) AS sum_amount FROM supplier_payments GROUP BY DATE_FORMAT(payment_date, '%Y-%m') ORDER BY payment_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "payment_date",
+    "total": "sum",
+    "columns": [
+     "amount",
+     "supplier_name"
+    ],
+    "filters": [],
+    "order_by": "payment_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "P8",
+   "type": "Trend",
+   "question": "sales invoice net amount by month for 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 50.3,
+   "sql": "SELECT DATE_FORMAT(invoice_date, '%Y-%m') AS invoice_date_month, SUM(net_amount) AS sum_net_amount FROM sales_invoices GROUP BY DATE_FORMAT(invoice_date, '%Y-%m') ORDER BY invoice_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_invoices",
+    "group_by": "invoice_date",
+    "total": "sum",
+    "columns": [
+     "net_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "P9",
+   "type": "Trend",
+   "question": "monthly leave days in 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 41.1,
+   "sql": "SELECT DATE_FORMAT(from_date, '%Y-%m') AS from_date_month, SUM(days) AS sum_days FROM leave_applications GROUP BY DATE_FORMAT(from_date, '%Y-%m') ORDER BY from_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "from_date",
+    "total": "sum",
+    "columns": [
+     "days"
+    ],
+    "filters": [],
+    "order_by": "from_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "C4",
+   "type": "Comparison",
+   "question": "compare purchase order amount 2025 vs 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 29.1,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y') AS order_date_year, SUM(total_amount) AS sum_total_amount FROM purchase_orders GROUP BY DATE_FORMAT(order_date, '%Y') ORDER BY order_date_year LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "year"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "original",
+   "id": "C5",
+   "type": "Comparison",
+   "question": "compare total sales order amount of North vs South",
+   "correct": false,
+   "ran": true,
+   "seconds": 29.2,
+   "sql": "SELECT region, SUM(total_amount) AS sum_total_amount FROM sales_orders GROUP BY region ORDER BY sum_total_amount DESC LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "region",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "L1",
+   "type": "List",
+   "question": "Which loan requests are still pending?",
+   "correct": true,
+   "ran": true,
+   "seconds": 39.2,
+   "sql": "SELECT request_no, request_date, loan_amount, emp_name, status, department FROM loan_requests WHERE UPPER(status) = :p0 LIMIT 100",
+   "params": {
+    "p0": "PENDING"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "request_no",
+     "request_date",
+     "loan_amount",
+     "emp_name",
+     "status",
+     "department"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "pending"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "L2",
+   "type": "List",
+   "question": "List suppliers in Dhaka",
+   "correct": true,
+   "ran": true,
+   "seconds": 18.0,
+   "sql": "SELECT supplier_name, status, city, country, credit_days, id FROM suppliers WHERE UPPER(city) = :p0 LIMIT 100",
+   "params": {
+    "p0": "DHAKA"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "suppliers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "supplier_name",
+     "status",
+     "city",
+     "country",
+     "credit_days",
+     "id"
+    ],
+    "filters": [
+     {
+      "column": "city",
+      "op": "=",
+      "value": "Dhaka"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "L3",
+   "type": "List",
+   "question": "Show employees in the Production department",
+   "correct": true,
+   "ran": true,
+   "seconds": 11.3,
+   "sql": "SELECT emp_code, emp_name, joining_date, status, designation, basic_salary FROM employees WHERE UPPER(department) = :p0 LIMIT 100",
+   "params": {
+    "p0": "PRODUCTION"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "emp_code",
+     "emp_name",
+     "joining_date",
+     "status",
+     "designation",
+     "basic_salary"
+    ],
+    "filters": [
+     {
+      "column": "department",
+      "op": "=",
+      "value": "Production"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "L4",
+   "type": "List",
+   "question": "purchase orders above 900000",
+   "correct": true,
+   "ran": true,
+   "seconds": 11.0,
+   "sql": "SELECT total_amount FROM purchase_orders WHERE total_amount > :p0 LIMIT 100",
+   "params": {
+    "p0": "900000"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [
+     {
+      "column": "total_amount",
+      "op": ">",
+      "value": "900000"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "L6",
+   "type": "List",
+   "question": "stock items with balance below 50",
+   "correct": true,
+   "ran": true,
+   "seconds": 11.3,
+   "sql": "SELECT item_code, item_name, balance_qty FROM stock_balance WHERE balance_qty < :p0 LIMIT 100",
+   "params": {
+    "p0": "50"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "stock_balance",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "item_code",
+     "item_name",
+     "balance_qty"
+    ],
+    "filters": [
+     {
+      "column": "balance_qty",
+      "op": "<",
+      "value": "50"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "T1",
+   "type": "Total",
+   "question": "How many employees are active?",
+   "correct": true,
+   "ran": true,
+   "seconds": 11.3,
+   "sql": "SELECT COUNT(*) AS row_count FROM employees WHERE UPPER(status) = :p0 LIMIT 200",
+   "params": {
+    "p0": "ACTIVE"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "active"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "T2",
+   "type": "Total",
+   "question": "What was our total sales order amount in 2025?",
+   "correct": false,
+   "ran": true,
+   "seconds": 11.5,
+   "sql": "SELECT SUM(total_amount) AS sum_total_amount FROM sales_orders WHERE order_date >= :p0 LIMIT 200",
+   "params": {
+    "p0": "2025-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [
+     {
+      "column": "order_date",
+      "op": ">=",
+      "value": "2025"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "T4",
+   "type": "Total",
+   "question": "How many leave applications are approved?",
+   "correct": true,
+   "ran": true,
+   "seconds": 12.1,
+   "sql": "SELECT COUNT(*) AS row_count FROM leave_applications WHERE UPPER(status) = :p0 LIMIT 200",
+   "params": {
+    "p0": "APPROVED"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "approved"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "T6",
+   "type": "Total",
+   "question": "total machine downtime minutes in 2026",
+   "correct": true,
+   "ran": true,
+   "seconds": 12.7,
+   "sql": "SELECT SUM(minutes) AS sum_minutes FROM machine_downtime WHERE downtime_date >= :p0 LIMIT 200",
+   "params": {
+    "p0": "2026-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "machine_downtime",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "minutes"
+    ],
+    "filters": [
+     {
+      "column": "downtime_date",
+      "op": ">=",
+      "value": "2026"
+     }
+    ],
+    "order_by": "downtime_date",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "P1",
+   "type": "Trend",
+   "question": "monthly sales order amount in 2025",
+   "correct": true,
+   "ran": true,
+   "seconds": 12.3,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y-%m') AS order_date_month, SUM(total_amount) AS sum_total_amount FROM sales_orders WHERE order_date >= :p0 AND order_date < :p1 GROUP BY DATE_FORMAT(order_date, '%Y-%m') ORDER BY order_date_month LIMIT 200",
+   "params": {
+    "p0": "2025-01-01 00:00:00",
+    "p1": "2026-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [
+     {
+      "column": "order_date",
+      "op": "=",
+      "value": "2025"
+     }
+    ],
+    "order_by": "order_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "P3",
+   "type": "Trend",
+   "question": "purchase order amount by month for 2026",
+   "correct": true,
+   "ran": true,
+   "seconds": 12.1,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y-%m') AS order_date_month, SUM(total_amount) AS sum_total_amount FROM purchase_orders WHERE order_date >= :p0 AND order_date < :p1 GROUP BY DATE_FORMAT(order_date, '%Y-%m') ORDER BY order_date_month LIMIT 200",
+   "params": {
+    "p0": "2026-01-01 00:00:00",
+    "p1": "2027-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [
+     {
+      "column": "order_date",
+      "op": "=",
+      "value": "2026"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "P4",
+   "type": "Trend",
+   "question": "daily machine downtime minutes in 2026-11",
+   "correct": true,
+   "ran": true,
+   "seconds": 6.4,
+   "sql": "SELECT DATE_FORMAT(downtime_date, '%Y-%m-%d') AS downtime_date_day, SUM(minutes) AS sum_minutes FROM machine_downtime WHERE downtime_date >= :p0 AND downtime_date < :p1 GROUP BY DATE_FORMAT(downtime_date, '%Y-%m-%d') ORDER BY downtime_date_day LIMIT 200",
+   "params": {
+    "p0": "2026-11-01 00:00:00",
+    "p1": "2026-12-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "machine_downtime",
+    "group_by": "downtime_date",
+    "total": "sum",
+    "columns": [
+     "minutes"
+    ],
+    "filters": [
+     {
+      "column": "downtime_date",
+      "op": "=",
+      "value": "2026-11"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": "day"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "P5",
+   "type": "Trend",
+   "question": "monthly number of loan requests in 2026",
+   "correct": true,
+   "ran": true,
+   "seconds": 11.8,
+   "sql": "SELECT DATE_FORMAT(request_date, '%Y-%m') AS request_date_month, COUNT(*) AS row_count FROM loan_requests WHERE request_date >= :p0 AND request_date < :p1 GROUP BY DATE_FORMAT(request_date, '%Y-%m') ORDER BY request_date_month LIMIT 200",
+   "params": {
+    "p0": "2026-01-01 00:00:00",
+    "p1": "2027-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "request_date",
+    "total": "count",
+    "columns": [
+     "request_no"
+    ],
+    "filters": [
+     {
+      "column": "request_date",
+      "op": "=",
+      "value": "2026"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "C1",
+   "type": "Comparison",
+   "question": "compare sales order amount 2024 vs 2025",
+   "correct": true,
+   "ran": true,
+   "seconds": 14.2,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y') AS order_date_year, SUM(total_amount) AS sum_total_amount FROM sales_orders WHERE ((order_date >= :p0 AND order_date < :p1) OR (order_date >= :p2 AND order_date < :p3)) GROUP BY DATE_FORMAT(order_date, '%Y') ORDER BY order_date_year LIMIT 200",
+   "params": {
+    "p0": "2024-01-01 00:00:00",
+    "p1": "2025-01-01 00:00:00",
+    "p2": "2025-01-01 00:00:00",
+    "p3": "2026-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [
+     {
+      "column": "order_date",
+      "op": "=",
+      "value": "2024"
+     },
+     {
+      "column": "order_date",
+      "op": "=",
+      "value": "2025"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": "year"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "C2",
+   "type": "Comparison",
+   "question": "compare total supplier payment amount of Cash vs Cheque",
+   "correct": true,
+   "ran": true,
+   "seconds": 13.3,
+   "sql": "SELECT payment_mode, SUM(amount) AS sum_amount FROM supplier_payments WHERE ((UPPER(payment_mode) = :p0) OR (UPPER(payment_mode) = :p1)) GROUP BY payment_mode ORDER BY sum_amount DESC LIMIT 200",
+   "params": {
+    "p0": "CASH",
+    "p1": "CHEQUE"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "payment_mode",
+    "total": "sum",
+    "columns": [
+     "amount",
+     "payment_mode"
+    ],
+    "filters": [
+     {
+      "column": "payment_mode",
+      "op": "=",
+      "value": "Cash"
+     },
+     {
+      "column": "payment_mode",
+      "op": "=",
+      "value": "Cheque"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "L7",
+   "type": "List",
+   "question": "Show rejected leave applications from the HR department",
+   "correct": true,
+   "ran": true,
+   "seconds": 12.7,
+   "sql": "SELECT status FROM leave_applications WHERE UPPER(status) = :p0 AND UPPER(department) = :p1 LIMIT 100",
+   "params": {
+    "p0": "REJECTED",
+    "p1": "HR"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "rejected"
+     },
+     {
+      "column": "department",
+      "op": "=",
+      "value": "HR"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "L8",
+   "type": "List",
+   "question": "customers in the West region",
+   "correct": true,
+   "ran": true,
+   "seconds": 11.4,
+   "sql": "SELECT customer_name, region, status, credit_limit, id FROM customers WHERE UPPER(region) = :p0 LIMIT 100",
+   "params": {
+    "p0": "WEST"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "customers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "customer_name",
+     "region",
+     "status",
+     "credit_limit",
+     "id"
+    ],
+    "filters": [
+     {
+      "column": "region",
+      "op": "=",
+      "value": "West"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "L9",
+   "type": "List",
+   "question": "Which suppliers are blocked?",
+   "correct": true,
+   "ran": true,
+   "seconds": 12.9,
+   "sql": "SELECT supplier_name, status, city, country, credit_days, id FROM suppliers WHERE UPPER(status) = :p0 LIMIT 100",
+   "params": {
+    "p0": "BLOCKED"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "suppliers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "supplier_name",
+     "status",
+     "city",
+     "country",
+     "credit_days",
+     "id"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "blocked"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "L10",
+   "type": "List",
+   "question": "loan requests over 190000",
+   "correct": true,
+   "ran": true,
+   "seconds": 14.8,
+   "sql": "SELECT request_no, request_date, loan_amount, emp_name, status, department FROM loan_requests WHERE loan_amount > :p0 LIMIT 100",
+   "params": {
+    "p0": "190000"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "request_no",
+     "request_date",
+     "loan_amount",
+     "emp_name",
+     "status",
+     "department"
+    ],
+    "filters": [
+     {
+      "column": "loan_amount",
+      "op": ">",
+      "value": "190000"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "L12",
+   "type": "List",
+   "question": "items in the Dyes category",
+   "correct": true,
+   "ran": true,
+   "seconds": 14.7,
+   "sql": "SELECT item_code, item_name, category, unit_price, reorder_level, id FROM items WHERE UPPER(category) = :p0 LIMIT 100",
+   "params": {
+    "p0": "DYES"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "items",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "item_code",
+     "item_name",
+     "category",
+     "unit_price",
+     "reorder_level",
+     "id"
+    ],
+    "filters": [
+     {
+      "column": "category",
+      "op": "=",
+      "value": "Dyes"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "T7",
+   "type": "Total",
+   "question": "How many purchase orders are still open?",
+   "correct": true,
+   "ran": true,
+   "seconds": 13.1,
+   "sql": "SELECT COUNT(*) AS row_count FROM purchase_orders WHERE UPPER(status) = :p0 LIMIT 200",
+   "params": {
+    "p0": "OPEN"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "open"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "T8",
+   "type": "Total",
+   "question": "total supplier payments made in cash",
+   "correct": true,
+   "ran": true,
+   "seconds": 13.5,
+   "sql": "SELECT SUM(amount) AS sum_amount FROM supplier_payments WHERE UPPER(payment_mode) = :p0 LIMIT 200",
+   "params": {
+    "p0": "CASH"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "amount"
+    ],
+    "filters": [
+     {
+      "column": "payment_mode",
+      "op": "=",
+      "value": "cash"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "T10",
+   "type": "Total",
+   "question": "number of sales invoices that are unpaid",
+   "correct": false,
+   "ran": true,
+   "seconds": 16.6,
+   "sql": "SELECT COUNT(*) AS row_count FROM sales_invoices LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_invoices",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "invoice_no",
+     "invoice_date",
+     "net_amount",
+     "paid_amount",
+     "customer_name",
+     "due_date"
+    ],
+    "filters": [
+     {
+      "column": "paid_amount",
+      "op": "=",
+      "value": "unpaid"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "T11",
+   "type": "Total",
+   "question": "maximum basic salary in the Stores department",
+   "correct": true,
+   "ran": true,
+   "seconds": 12.5,
+   "sql": "SELECT MAX(basic_salary) AS max_basic_salary FROM employees WHERE UPPER(department) = :p0 LIMIT 200",
+   "params": {
+    "p0": "STORES"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "max",
+    "columns": [
+     "basic_salary"
+    ],
+    "filters": [
+     {
+      "column": "department",
+      "op": "=",
+      "value": "Stores"
+     }
+    ],
+    "order_by": "",
+    "descending": true,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "T12",
+   "type": "Total",
+   "question": "total leave days in 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 16.6,
+   "sql": "SELECT SUM(days) AS sum_days FROM leave_applications WHERE from_date >= :p0 LIMIT 200",
+   "params": {
+    "p0": "2025-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "days"
+    ],
+    "filters": [
+     {
+      "column": "from_date",
+      "op": ">=",
+      "value": "2025"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "P6",
+   "type": "Trend",
+   "question": "monthly supplier payment amount in 2024",
+   "correct": true,
+   "ran": true,
+   "seconds": 16.7,
+   "sql": "SELECT DATE_FORMAT(payment_date, '%Y-%m') AS payment_date_month, SUM(amount) AS sum_amount FROM supplier_payments WHERE payment_date >= :p0 AND payment_date < :p1 GROUP BY DATE_FORMAT(payment_date, '%Y-%m') ORDER BY payment_date_month LIMIT 200",
+   "params": {
+    "p0": "2024-01-01 00:00:00",
+    "p1": "2025-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "payment_date",
+    "total": "sum",
+    "columns": [
+     "amount",
+     "supplier_name"
+    ],
+    "filters": [
+     {
+      "column": "payment_date",
+      "op": "=",
+      "value": "2024"
+     }
+    ],
+    "order_by": "payment_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "P8",
+   "type": "Trend",
+   "question": "sales invoice net amount by month for 2025",
+   "correct": true,
+   "ran": true,
+   "seconds": 16.1,
+   "sql": "SELECT DATE_FORMAT(invoice_date, '%Y-%m') AS invoice_date_month, SUM(net_amount) AS sum_net_amount FROM sales_invoices WHERE invoice_date >= :p0 AND invoice_date < :p1 GROUP BY DATE_FORMAT(invoice_date, '%Y-%m') ORDER BY invoice_date_month LIMIT 200",
+   "params": {
+    "p0": "2025-01-01 00:00:00",
+    "p1": "2026-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_invoices",
+    "group_by": "invoice_date",
+    "total": "sum",
+    "columns": [
+     "net_amount"
+    ],
+    "filters": [
+     {
+      "column": "invoice_date",
+      "op": "=",
+      "value": "2025"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "P9",
+   "type": "Trend",
+   "question": "monthly leave days in 2026",
+   "correct": true,
+   "ran": true,
+   "seconds": 15.5,
+   "sql": "SELECT DATE_FORMAT(from_date, '%Y-%m') AS from_date_month, SUM(days) AS sum_days FROM leave_applications WHERE from_date >= :p0 AND from_date < :p1 GROUP BY DATE_FORMAT(from_date, '%Y-%m') ORDER BY from_date_month LIMIT 200",
+   "params": {
+    "p0": "2026-01-01 00:00:00",
+    "p1": "2027-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "from_date",
+    "total": "sum",
+    "columns": [
+     "days"
+    ],
+    "filters": [
+     {
+      "column": "from_date",
+      "op": "=",
+      "value": "2026"
+     }
+    ],
+    "order_by": "from_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "C4",
+   "type": "Comparison",
+   "question": "compare purchase order amount 2025 vs 2026",
+   "correct": true,
+   "ran": true,
+   "seconds": 19.2,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y') AS order_date_year, SUM(total_amount) AS sum_total_amount FROM purchase_orders WHERE ((order_date >= :p0 AND order_date < :p1) OR (order_date >= :p2 AND order_date < :p3)) GROUP BY DATE_FORMAT(order_date, '%Y') ORDER BY order_date_year LIMIT 200",
+   "params": {
+    "p0": "2025-01-01 00:00:00",
+    "p1": "2026-01-01 00:00:00",
+    "p2": "2026-01-01 00:00:00",
+    "p3": "2027-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [
+     {
+      "column": "order_date",
+      "op": "=",
+      "value": "2025"
+     },
+     {
+      "column": "order_date",
+      "op": "=",
+      "value": "2026"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": "year"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "mandatory",
+   "id": "C5",
+   "type": "Comparison",
+   "question": "compare total sales order amount of North vs South",
+   "correct": true,
+   "ran": true,
+   "seconds": 17.8,
+   "sql": "SELECT region, SUM(total_amount) AS sum_total_amount FROM sales_orders WHERE ((UPPER(region) = :p0) OR (UPPER(region) = :p1)) GROUP BY region ORDER BY sum_total_amount DESC LIMIT 200",
+   "params": {
+    "p0": "NORTH",
+    "p1": "SOUTH"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "region",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [
+     {
+      "column": "region",
+      "op": "=",
+      "value": "North"
+     },
+     {
+      "column": "region",
+      "op": "=",
+      "value": "South"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "L1",
+   "type": "List",
+   "question": "Which loan requests are still pending?",
+   "correct": false,
+   "ran": true,
+   "seconds": 16.2,
+   "sql": "SELECT request_no, request_date, loan_amount, emp_name, status, department FROM loan_requests ORDER BY request_date LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "request_no",
+     "request_date",
+     "loan_amount",
+     "emp_name",
+     "status",
+     "department"
+    ],
+    "filters": [],
+    "order_by": "request_date",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "L2",
+   "type": "List",
+   "question": "List suppliers in Dhaka",
+   "correct": false,
+   "ran": true,
+   "seconds": 15.1,
+   "sql": "SELECT supplier_name, status, city, country, credit_days, id FROM suppliers LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "suppliers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "supplier_name",
+     "status",
+     "city",
+     "country",
+     "credit_days",
+     "id"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "L3",
+   "type": "List",
+   "question": "Show employees in the Production department",
+   "correct": false,
+   "ran": true,
+   "seconds": 15.7,
+   "sql": "SELECT emp_code, emp_name, joining_date, status, designation, basic_salary FROM employees LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "emp_code",
+     "emp_name",
+     "joining_date",
+     "status",
+     "designation",
+     "basic_salary"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "L4",
+   "type": "List",
+   "question": "purchase orders above 900000",
+   "correct": false,
+   "ran": true,
+   "seconds": 14.3,
+   "sql": "SELECT total_amount FROM purchase_orders LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "L6",
+   "type": "List",
+   "question": "stock items with balance below 50",
+   "correct": false,
+   "ran": true,
+   "seconds": 41.3,
+   "sql": "SELECT item_code, item_name, balance_qty FROM stock_balance LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "stock_balance",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "item_code",
+     "item_name",
+     "balance_qty"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "T1",
+   "type": "Total",
+   "question": "How many employees are active?",
+   "correct": false,
+   "ran": true,
+   "seconds": 50.1,
+   "sql": "SELECT COUNT(*) AS row_count FROM employees LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "T2",
+   "type": "Total",
+   "question": "What was our total sales order amount in 2025?",
+   "correct": false,
+   "ran": true,
+   "seconds": 34.9,
+   "sql": "SELECT SUM(total_amount) AS sum_total_amount FROM sales_orders LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "T4",
+   "type": "Total",
+   "question": "How many leave applications are approved?",
+   "correct": false,
+   "ran": true,
+   "seconds": 59.5,
+   "sql": "SELECT COUNT(*) AS row_count FROM leave_applications LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "T6",
+   "type": "Total",
+   "question": "total machine downtime minutes in 2026",
+   "correct": true,
+   "ran": true,
+   "seconds": 83.1,
+   "sql": "SELECT SUM(minutes) AS sum_minutes FROM machine_downtime WHERE downtime_date >= :p0 AND downtime_date < :p1 LIMIT 200",
+   "params": {
+    "p0": "2026-01-01 00:00:00",
+    "p1": "2027-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "machine_downtime",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "minutes"
+    ],
+    "filters": [
+     {
+      "column": "downtime_date",
+      "op": "=",
+      "value": "2026"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "P1",
+   "type": "Trend",
+   "question": "monthly sales order amount in 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 84.0,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y-%m') AS order_date_month, SUM(total_amount) AS sum_total_amount FROM sales_orders GROUP BY DATE_FORMAT(order_date, '%Y-%m') ORDER BY order_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "P3",
+   "type": "Trend",
+   "question": "purchase order amount by month for 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 172.5,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y-%m') AS order_date_month, SUM(total_amount) AS sum_total_amount FROM purchase_orders GROUP BY DATE_FORMAT(order_date, '%Y-%m') ORDER BY order_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "P4",
+   "type": "Trend",
+   "question": "daily machine downtime minutes in 2026-11",
+   "correct": false,
+   "ran": true,
+   "seconds": 99.2,
+   "sql": "SELECT DATE_FORMAT(downtime_date, '%Y-%m-%d') AS downtime_date_day, SUM(minutes) AS sum_minutes FROM machine_downtime GROUP BY DATE_FORMAT(downtime_date, '%Y-%m-%d') ORDER BY downtime_date_day LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "machine_downtime",
+    "group_by": "downtime_date",
+    "total": "sum",
+    "columns": [
+     "minutes"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "day"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "P5",
+   "type": "Trend",
+   "question": "monthly number of loan requests in 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 87.8,
+   "sql": "SELECT DATE_FORMAT(request_date, '%Y-%m') AS request_date_month, COUNT(*) AS row_count FROM loan_requests GROUP BY DATE_FORMAT(request_date, '%Y-%m') ORDER BY request_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "request_date",
+    "total": "count",
+    "columns": [
+     "request_no"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "C1",
+   "type": "Comparison",
+   "question": "compare sales order amount 2024 vs 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 104.8,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y') AS order_date_year, SUM(total_amount) AS sum_total_amount FROM sales_orders GROUP BY DATE_FORMAT(order_date, '%Y') ORDER BY order_date_year LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "year"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "C2",
+   "type": "Comparison",
+   "question": "compare total supplier payment amount of Cash vs Cheque",
+   "correct": false,
+   "ran": true,
+   "seconds": 132.6,
+   "sql": "SELECT payment_mode, SUM(amount) AS sum_amount FROM supplier_payments GROUP BY payment_mode ORDER BY sum_amount DESC LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "payment_mode",
+    "total": "sum",
+    "columns": [
+     "amount",
+     "payment_mode"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "L7",
+   "type": "List",
+   "question": "Show rejected leave applications from the HR department",
+   "correct": false,
+   "ran": true,
+   "seconds": 138.0,
+   "sql": "SELECT status FROM leave_applications WHERE UPPER(status) = :p0 LIMIT 100",
+   "params": {
+    "p0": "REJECTED"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "rejected"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "L8",
+   "type": "List",
+   "question": "customers in the West region",
+   "correct": false,
+   "ran": true,
+   "seconds": 298.6,
+   "sql": "SELECT customer_name, region, status, credit_limit, id FROM customers ORDER BY customer_name LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "customers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "customer_name",
+     "region",
+     "status",
+     "credit_limit",
+     "id"
+    ],
+    "filters": [],
+    "order_by": "customer_name",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "L9",
+   "type": "List",
+   "question": "Which suppliers are blocked?",
+   "correct": false,
+   "ran": true,
+   "seconds": 115.9,
+   "sql": "SELECT supplier_name, status, city, country, credit_days, id FROM suppliers LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "suppliers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "supplier_name",
+     "status",
+     "city",
+     "country",
+     "credit_days",
+     "id"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "L10",
+   "type": "List",
+   "question": "loan requests over 190000",
+   "correct": false,
+   "ran": true,
+   "seconds": 276.3,
+   "sql": "SELECT request_no, request_date, loan_amount, emp_name, status, department FROM loan_requests ORDER BY loan_amount LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "request_no",
+     "request_date",
+     "loan_amount",
+     "emp_name",
+     "status",
+     "department"
+    ],
+    "filters": [],
+    "order_by": "loan_amount",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "L12",
+   "type": "List",
+   "question": "items in the Dyes category",
+   "correct": false,
+   "ran": true,
+   "seconds": 74.4,
+   "sql": "SELECT item_code, item_name, category, unit_price, reorder_level, id FROM items LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "items",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "item_code",
+     "item_name",
+     "category",
+     "unit_price",
+     "reorder_level",
+     "id"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "T7",
+   "type": "Total",
+   "question": "How many purchase orders are still open?",
+   "correct": false,
+   "ran": true,
+   "seconds": 42.8,
+   "sql": "SELECT COUNT(*) AS row_count FROM purchase_orders LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "T8",
+   "type": "Total",
+   "question": "total supplier payments made in cash",
+   "correct": false,
+   "ran": true,
+   "seconds": 62.1,
+   "sql": "SELECT SUM(amount) AS sum_amount FROM supplier_payments LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "T10",
+   "type": "Total",
+   "question": "number of sales invoices that are unpaid",
+   "correct": false,
+   "ran": true,
+   "seconds": 34.5,
+   "sql": "SELECT COUNT(*) AS row_count FROM sales_invoices LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_invoices",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "invoice_no",
+     "invoice_date",
+     "net_amount",
+     "paid_amount",
+     "customer_name",
+     "due_date"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "T11",
+   "type": "Total",
+   "question": "maximum basic salary in the Stores department",
+   "correct": false,
+   "ran": true,
+   "seconds": 32.1,
+   "sql": "SELECT MAX(basic_salary) AS max_basic_salary FROM employees LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "max",
+    "columns": [
+     "basic_salary"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": true,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "T12",
+   "type": "Total",
+   "question": "total leave days in 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 34.7,
+   "sql": "SELECT SUM(days) AS sum_days FROM leave_applications LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "days"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "P6",
+   "type": "Trend",
+   "question": "monthly supplier payment amount in 2024",
+   "correct": false,
+   "ran": true,
+   "seconds": 40.0,
+   "sql": "SELECT DATE_FORMAT(payment_date, '%Y-%m') AS payment_date_month, SUM(amount) AS sum_amount FROM supplier_payments GROUP BY DATE_FORMAT(payment_date, '%Y-%m') ORDER BY payment_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "payment_date",
+    "total": "sum",
+    "columns": [
+     "amount",
+     "supplier_name"
+    ],
+    "filters": [],
+    "order_by": "payment_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "P8",
+   "type": "Trend",
+   "question": "sales invoice net amount by month for 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 42.6,
+   "sql": "SELECT DATE_FORMAT(invoice_date, '%Y-%m') AS invoice_date_month, SUM(net_amount) AS sum_net_amount FROM sales_invoices GROUP BY DATE_FORMAT(invoice_date, '%Y-%m') ORDER BY invoice_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_invoices",
+    "group_by": "invoice_date",
+    "total": "sum",
+    "columns": [
+     "net_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "P9",
+   "type": "Trend",
+   "question": "monthly leave days in 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 39.6,
+   "sql": "SELECT DATE_FORMAT(from_date, '%Y-%m') AS from_date_month, SUM(days) AS sum_days FROM leave_applications GROUP BY DATE_FORMAT(from_date, '%Y-%m') ORDER BY from_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "from_date",
+    "total": "sum",
+    "columns": [
+     "days"
+    ],
+    "filters": [],
+    "order_by": "from_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "C4",
+   "type": "Comparison",
+   "question": "compare purchase order amount 2025 vs 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 32.4,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y') AS order_date_year, SUM(total_amount) AS sum_total_amount FROM purchase_orders GROUP BY DATE_FORMAT(order_date, '%Y') ORDER BY order_date_year LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "year"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "rules",
+   "id": "C5",
+   "type": "Comparison",
+   "question": "compare total sales order amount of North vs South",
+   "correct": false,
+   "ran": true,
+   "seconds": 41.0,
+   "sql": "SELECT region, SUM(total_amount) AS sum_total_amount FROM sales_orders GROUP BY region ORDER BY sum_total_amount DESC LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "region",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "L1",
+   "type": "List",
+   "question": "Which loan requests are still pending?",
+   "correct": false,
+   "ran": true,
+   "seconds": 35.4,
+   "sql": "SELECT request_no, request_date, loan_amount, emp_name, status, department FROM loan_requests LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "request_no",
+     "request_date",
+     "loan_amount",
+     "emp_name",
+     "status",
+     "department"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "L2",
+   "type": "List",
+   "question": "List suppliers in Dhaka",
+   "correct": false,
+   "ran": true,
+   "seconds": 36.2,
+   "sql": "SELECT supplier_name, city, country FROM suppliers LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "suppliers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "supplier_name",
+     "city",
+     "country"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "L3",
+   "type": "List",
+   "question": "Show employees in the Production department",
+   "correct": true,
+   "ran": true,
+   "seconds": 37.4,
+   "sql": "SELECT emp_code, emp_name, designation, basic_salary, id FROM employees WHERE UPPER(department) = :p0 LIMIT 100",
+   "params": {
+    "p0": "PRODUCTION"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "emp_code",
+     "emp_name",
+     "designation",
+     "basic_salary",
+     "id"
+    ],
+    "filters": [
+     {
+      "column": "department",
+      "op": "=",
+      "value": "Production"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "L4",
+   "type": "List",
+   "question": "purchase orders above 900000",
+   "correct": false,
+   "ran": true,
+   "seconds": 44.3,
+   "sql": "SELECT total_amount FROM purchase_orders LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "L6",
+   "type": "List",
+   "question": "stock items with balance below 50",
+   "correct": false,
+   "ran": true,
+   "seconds": 51.0,
+   "sql": "SELECT item_code, item_name, balance_qty FROM stock_balance LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "stock_balance",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "item_code",
+     "item_name",
+     "balance_qty"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "T1",
+   "type": "Total",
+   "question": "How many employees are active?",
+   "correct": false,
+   "ran": true,
+   "seconds": 41.0,
+   "sql": "SELECT COUNT(*) AS row_count FROM employees LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "T2",
+   "type": "Total",
+   "question": "What was our total sales order amount in 2025?",
+   "correct": false,
+   "ran": true,
+   "seconds": 46.9,
+   "sql": "SELECT SUM(total_amount) AS sum_total_amount FROM sales_orders LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "T4",
+   "type": "Total",
+   "question": "How many leave applications are approved?",
+   "correct": true,
+   "ran": true,
+   "seconds": 44.2,
+   "sql": "SELECT COUNT(*) AS row_count FROM leave_applications WHERE UPPER(status) = :p0 LIMIT 200",
+   "params": {
+    "p0": "APPROVED"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "approved"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "T6",
+   "type": "Total",
+   "question": "total machine downtime minutes in 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 34.9,
+   "sql": "SELECT SUM(minutes) AS sum_minutes FROM machine_downtime LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "machine_downtime",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "minutes"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "P1",
+   "type": "Trend",
+   "question": "monthly sales order amount in 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 41.0,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y-%m') AS order_date_month, SUM(total_amount) AS sum_total_amount FROM sales_orders GROUP BY DATE_FORMAT(order_date, '%Y-%m') ORDER BY order_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "P3",
+   "type": "Trend",
+   "question": "purchase order amount by month for 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 45.0,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y-%m') AS order_date_month, SUM(total_amount) AS sum_total_amount FROM purchase_orders GROUP BY DATE_FORMAT(order_date, '%Y-%m') ORDER BY order_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "P4",
+   "type": "Trend",
+   "question": "daily machine downtime minutes in 2026-11",
+   "correct": false,
+   "ran": true,
+   "seconds": 36.8,
+   "sql": "SELECT DATE_FORMAT(downtime_date, '%Y-%m-%d') AS downtime_date_day, SUM(minutes) AS sum_minutes FROM machine_downtime GROUP BY DATE_FORMAT(downtime_date, '%Y-%m-%d') ORDER BY downtime_date_day LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "machine_downtime",
+    "group_by": "downtime_date",
+    "total": "sum",
+    "columns": [
+     "minutes"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "day"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "P5",
+   "type": "Trend",
+   "question": "monthly number of loan requests in 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 34.0,
+   "sql": "SELECT DATE_FORMAT(request_date, '%Y-%m') AS request_date_month, COUNT(*) AS row_count FROM loan_requests GROUP BY DATE_FORMAT(request_date, '%Y-%m') ORDER BY request_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "request_date",
+    "total": "count",
+    "columns": [
+     "request_no"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "C1",
+   "type": "Comparison",
+   "question": "compare sales order amount 2024 vs 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 35.2,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y') AS order_date_year, SUM(total_amount) AS sum_total_amount FROM sales_orders GROUP BY DATE_FORMAT(order_date, '%Y') ORDER BY order_date_year LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "year"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "C2",
+   "type": "Comparison",
+   "question": "compare total supplier payment amount of Cash vs Cheque",
+   "correct": false,
+   "ran": true,
+   "seconds": 58.5,
+   "sql": "SELECT payment_mode, SUM(amount) AS sum_amount FROM supplier_payments WHERE UPPER(payment_mode) = :p0 GROUP BY payment_mode ORDER BY sum_amount DESC LIMIT 200",
+   "params": {
+    "p0": "CASH"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "payment_mode",
+    "total": "sum",
+    "columns": [
+     "amount",
+     "payment_mode"
+    ],
+    "filters": [
+     {
+      "column": "payment_mode",
+      "op": "=",
+      "value": "Cash"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "L7",
+   "type": "List",
+   "question": "Show rejected leave applications from the HR department",
+   "correct": false,
+   "ran": true,
+   "seconds": 60.7,
+   "sql": "SELECT status FROM leave_applications WHERE UPPER(status) = :p0 LIMIT 100",
+   "params": {
+    "p0": "REJECTED"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "rejected"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "L8",
+   "type": "List",
+   "question": "customers in the West region",
+   "correct": false,
+   "ran": true,
+   "seconds": 59.4,
+   "sql": "SELECT customer_name, region, status, credit_limit, id FROM customers ORDER BY customer_name LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "customers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "customer_name",
+     "region",
+     "status",
+     "credit_limit",
+     "id"
+    ],
+    "filters": [],
+    "order_by": "customer_name",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "L9",
+   "type": "List",
+   "question": "Which suppliers are blocked?",
+   "correct": false,
+   "ran": true,
+   "seconds": 56.1,
+   "sql": "SELECT supplier_name, status, city, country, credit_days, id FROM suppliers LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "suppliers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "supplier_name",
+     "status",
+     "city",
+     "country",
+     "credit_days",
+     "id"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "L10",
+   "type": "List",
+   "question": "loan requests over 190000",
+   "correct": false,
+   "ran": true,
+   "seconds": 56.5,
+   "sql": "SELECT request_no, request_date, loan_amount, emp_name, status, department FROM loan_requests LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "request_no",
+     "request_date",
+     "loan_amount",
+     "emp_name",
+     "status",
+     "department"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "L12",
+   "type": "List",
+   "question": "items in the Dyes category",
+   "correct": false,
+   "ran": true,
+   "seconds": 67.3,
+   "sql": "SELECT item_code, item_name, category, unit_price, reorder_level, id FROM items LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "items",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "item_code",
+     "item_name",
+     "category",
+     "unit_price",
+     "reorder_level",
+     "id"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "T7",
+   "type": "Total",
+   "question": "How many purchase orders are still open?",
+   "correct": false,
+   "ran": true,
+   "seconds": 58.3,
+   "sql": "SELECT COUNT(*) AS row_count FROM purchase_orders LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "T8",
+   "type": "Total",
+   "question": "total supplier payments made in cash",
+   "correct": false,
+   "ran": true,
+   "seconds": 63.4,
+   "sql": "SELECT SUM(amount) AS sum_amount FROM supplier_payments LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "T10",
+   "type": "Total",
+   "question": "number of sales invoices that are unpaid",
+   "correct": false,
+   "ran": true,
+   "seconds": 93.2,
+   "sql": "SELECT COUNT(*) AS row_count FROM sales_invoices LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_invoices",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "invoice_no",
+     "invoice_date",
+     "net_amount",
+     "paid_amount",
+     "customer_name",
+     "due_date"
+    ],
+    "filters": [
+     {
+      "column": "paid_amount",
+      "op": "=",
+      "value": "unpaid"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "T11",
+   "type": "Total",
+   "question": "maximum basic salary in the Stores department",
+   "correct": false,
+   "ran": true,
+   "seconds": 48.9,
+   "sql": "SELECT MAX(basic_salary) AS max_basic_salary FROM employees LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "max",
+    "columns": [
+     "basic_salary"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": true,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "T12",
+   "type": "Total",
+   "question": "total leave days in 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 40.6,
+   "sql": "SELECT SUM(days) AS sum_days FROM leave_applications LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "days"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "P6",
+   "type": "Trend",
+   "question": "monthly supplier payment amount in 2024",
+   "correct": false,
+   "ran": true,
+   "seconds": 40.1,
+   "sql": "SELECT DATE_FORMAT(payment_date, '%Y-%m') AS payment_date_month, SUM(amount) AS sum_amount FROM supplier_payments GROUP BY DATE_FORMAT(payment_date, '%Y-%m') ORDER BY payment_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "payment_date",
+    "total": "sum",
+    "columns": [
+     "amount",
+     "supplier_name"
+    ],
+    "filters": [],
+    "order_by": "payment_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "P8",
+   "type": "Trend",
+   "question": "sales invoice net amount by month for 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 43.1,
+   "sql": "SELECT DATE_FORMAT(invoice_date, '%Y-%m') AS invoice_date_month, SUM(net_amount) AS sum_net_amount FROM sales_invoices GROUP BY DATE_FORMAT(invoice_date, '%Y-%m') ORDER BY invoice_date_month LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_invoices",
+    "group_by": "invoice_date",
+    "total": "sum",
+    "columns": [
+     "net_amount"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "P9",
+   "type": "Trend",
+   "question": "monthly leave days in 2026",
+   "correct": true,
+   "ran": true,
+   "seconds": 45.0,
+   "sql": "SELECT DATE_FORMAT(from_date, '%Y-%m') AS from_date_month, SUM(days) AS sum_days FROM leave_applications WHERE from_date >= :p0 AND from_date < :p1 GROUP BY DATE_FORMAT(from_date, '%Y-%m') ORDER BY from_date_month LIMIT 200",
+   "params": {
+    "p0": "2026-01-01 00:00:00",
+    "p1": "2027-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "from_date",
+    "total": "sum",
+    "columns": [
+     "days"
+    ],
+    "filters": [
+     {
+      "column": "from_date",
+      "op": "=",
+      "value": "2026"
+     }
+    ],
+    "order_by": "from_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "C4",
+   "type": "Comparison",
+   "question": "compare purchase order amount 2025 vs 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 36.3,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y') AS order_date_year, SUM(total_amount) AS sum_total_amount FROM purchase_orders GROUP BY DATE_FORMAT(order_date, '%Y') ORDER BY order_date_year LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount",
+     "order_date"
+    ],
+    "filters": [],
+    "order_by": "",
+    "descending": false,
+    "period": "year"
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "prompt",
+   "id": "C5",
+   "type": "Comparison",
+   "question": "compare total sales order amount of North vs South",
+   "correct": false,
+   "ran": true,
+   "seconds": 42.6,
+   "sql": "SELECT region, SUM(total_amount) AS sum_total_amount FROM sales_orders WHERE UPPER(region) = :p0 GROUP BY region ORDER BY sum_total_amount DESC LIMIT 200",
+   "params": {
+    "p0": "NORTH"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "region",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [
+     {
+      "column": "region",
+      "op": "=",
+      "value": "North"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "ablation",
+   "model": "gemma3:4b"
+  },
+  {
+   "arm": "plugin",
+   "id": "L7",
+   "type": "List",
+   "question": "Show rejected leave applications from the HR department",
+   "correct": true,
+   "ran": true,
+   "seconds": 77.7,
+   "sql": "SELECT leave_type, department, emp_name, from_date, status, days FROM leave_applications WHERE UPPER(department) = :p0 AND UPPER(status) = :p1 LIMIT 100",
+   "params": {
+    "p0": "HR",
+    "p1": "REJECTED"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "leave_type",
+     "department",
+     "emp_name",
+     "from_date",
+     "status",
+     "days"
+    ],
+    "filters": [
+     {
+      "column": "department",
+      "op": "=",
+      "value": "HR"
+     },
+     {
+      "column": "status",
+      "op": "=",
+      "value": "rejected"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "L7",
+   "type": "List",
+   "question": "Show rejected leave applications from the HR department",
+   "correct": true,
+   "ran": true,
+   "seconds": 35.6,
+   "sql": "SELECT * FROM leave_applications WHERE department = 'HR' AND status = 'Rejected'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "L7",
+   "type": "List",
+   "question": "Show rejected leave applications from the HR department",
+   "correct": false,
+   "ran": true,
+   "seconds": 61.3,
+   "sql": "SELECT leave_type, department, emp_name, from_date, status, days FROM leave_applications WHERE UPPER(department) = :p0 AND UPPER(status) = :p1 LIMIT 100",
+   "params": {
+    "p0": "REJECTED",
+    "p1": "HR"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "leave_type",
+     "department",
+     "emp_name",
+     "from_date",
+     "status",
+     "days"
+    ],
+    "filters": [
+     {
+      "column": "department",
+      "op": "=",
+      "value": "rejected"
+     },
+     {
+      "column": "status",
+      "op": "=",
+      "value": "HR"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "L8",
+   "type": "List",
+   "question": "customers in the West region",
+   "correct": true,
+   "ran": true,
+   "seconds": 46.5,
+   "sql": "SELECT customer_name, region, status, credit_limit, id FROM customers WHERE UPPER(region) = :p0 LIMIT 100",
+   "params": {
+    "p0": "WEST"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "customers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "customer_name",
+     "region",
+     "status",
+     "credit_limit",
+     "id"
+    ],
+    "filters": [
+     {
+      "column": "region",
+      "op": "=",
+      "value": "West"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "L8",
+   "type": "List",
+   "question": "customers in the West region",
+   "correct": true,
+   "ran": true,
+   "seconds": 19.5,
+   "sql": "SELECT * FROM customers WHERE region = 'West'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "L8",
+   "type": "List",
+   "question": "customers in the West region",
+   "correct": true,
+   "ran": true,
+   "seconds": 41.4,
+   "sql": "SELECT customer_name, region, status, credit_limit, id FROM customers WHERE UPPER(region) = :p0 LIMIT 100",
+   "params": {
+    "p0": "WEST"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "customers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "customer_name",
+     "region",
+     "status",
+     "credit_limit",
+     "id"
+    ],
+    "filters": [
+     {
+      "column": "region",
+      "op": "=",
+      "value": "West"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "L9",
+   "type": "List",
+   "question": "Which suppliers are blocked?",
+   "correct": true,
+   "ran": true,
+   "seconds": 14.1,
+   "sql": "SELECT status FROM suppliers WHERE UPPER(status) = :p0 LIMIT 100",
+   "params": {
+    "p0": "BLOCKED"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "suppliers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "blocked"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "L9",
+   "type": "List",
+   "question": "Which suppliers are blocked?",
+   "correct": true,
+   "ran": true,
+   "seconds": 12.7,
+   "sql": "SELECT suppliers.id, suppliers.supplier_name, suppliers.city, suppliers.country, suppliers.status, suppliers.credit_days \nFROM suppliers \nWHERE suppliers.status = 'Blocked'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "L9",
+   "type": "List",
+   "question": "Which suppliers are blocked?",
+   "correct": true,
+   "ran": true,
+   "seconds": 15.7,
+   "sql": "SELECT status FROM suppliers WHERE UPPER(status) = :p0 LIMIT 100",
+   "params": {
+    "p0": "BLOCKED"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "suppliers",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "blocked"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "L10",
+   "type": "List",
+   "question": "loan requests over 190000",
+   "correct": true,
+   "ran": true,
+   "seconds": 17.6,
+   "sql": "SELECT loan_amount FROM loan_requests WHERE loan_amount > :p0 LIMIT 100",
+   "params": {
+    "p0": "190000"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "loan_amount"
+    ],
+    "filters": [
+     {
+      "column": "loan_amount",
+      "op": ">",
+      "value": "190000"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "L10",
+   "type": "List",
+   "question": "loan requests over 190000",
+   "correct": true,
+   "ran": true,
+   "seconds": 10.5,
+   "sql": "SELECT * FROM loan_requests WHERE loan_amount > 190000",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "L10",
+   "type": "List",
+   "question": "loan requests over 190000",
+   "correct": true,
+   "ran": true,
+   "seconds": 17.7,
+   "sql": "SELECT loan_amount FROM loan_requests WHERE loan_amount > :p0 LIMIT 100",
+   "params": {
+    "p0": "190000"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "loan_amount"
+    ],
+    "filters": [
+     {
+      "column": "loan_amount",
+      "op": ">",
+      "value": "190000"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "L11",
+   "type": "List",
+   "question": "List the newest supplier payments",
+   "correct": true,
+   "ran": true,
+   "seconds": 16.4,
+   "sql": "SELECT supplier_name, payment_date, payment_mode, voucher_no, amount, status FROM supplier_payments ORDER BY payment_date DESC LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "supplier_name",
+     "payment_date",
+     "payment_mode",
+     "voucher_no",
+     "amount",
+     "status"
+    ],
+    "order_by": "payment_date",
+    "descending": true,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "L11",
+   "type": "List",
+   "question": "List the newest supplier payments",
+   "correct": false,
+   "ran": true,
+   "seconds": 10.4,
+   "sql": "SELECT * FROM supplier_payments ORDER BY payment_date DESC LIMIT 1",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "L11",
+   "type": "List",
+   "question": "List the newest supplier payments",
+   "correct": true,
+   "ran": true,
+   "seconds": 11.4,
+   "sql": "SELECT supplier_name, payment_date, payment_mode, voucher_no, amount, status FROM supplier_payments ORDER BY payment_date DESC LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "supplier_name",
+     "payment_date",
+     "payment_mode",
+     "voucher_no",
+     "amount",
+     "status"
+    ],
+    "order_by": "payment_date",
+    "descending": true,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "L12",
+   "type": "List",
+   "question": "items in the Dyes category",
+   "correct": true,
+   "ran": true,
+   "seconds": 16.6,
+   "sql": "SELECT item_code, item_name, category, unit_price, reorder_level, id FROM items WHERE UPPER(category) = :p0 LIMIT 100",
+   "params": {
+    "p0": "DYES"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "items",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "item_code",
+     "item_name",
+     "category",
+     "unit_price",
+     "reorder_level",
+     "id"
+    ],
+    "filters": [
+     {
+      "column": "category",
+      "op": "=",
+      "value": "Dyes"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "L12",
+   "type": "List",
+   "question": "items in the Dyes category",
+   "correct": true,
+   "ran": true,
+   "seconds": 8.7,
+   "sql": "SELECT * FROM items WHERE category = 'Dyes'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "L12",
+   "type": "List",
+   "question": "items in the Dyes category",
+   "correct": true,
+   "ran": true,
+   "seconds": 16.9,
+   "sql": "SELECT item_code, item_name, category, unit_price, reorder_level, id FROM items WHERE UPPER(category) = :p0 LIMIT 100",
+   "params": {
+    "p0": "DYES"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "items",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "item_code",
+     "item_name",
+     "category",
+     "unit_price",
+     "reorder_level",
+     "id"
+    ],
+    "filters": [
+     {
+      "column": "category",
+      "op": "=",
+      "value": "Dyes"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "T7",
+   "type": "Total",
+   "question": "How many purchase orders are still open?",
+   "correct": true,
+   "ran": true,
+   "seconds": 16.0,
+   "sql": "SELECT COUNT(*) AS row_count FROM purchase_orders WHERE UPPER(status) = :p0 LIMIT 200",
+   "params": {
+    "p0": "OPEN"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "open"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "T7",
+   "type": "Total",
+   "question": "How many purchase orders are still open?",
+   "correct": false,
+   "ran": true,
+   "seconds": 12.8,
+   "sql": "SELECT COUNT(*) \nFROM purchase_orders \nWHERE status = 'open'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "T7",
+   "type": "Total",
+   "question": "How many purchase orders are still open?",
+   "correct": true,
+   "ran": true,
+   "seconds": 18.7,
+   "sql": "SELECT COUNT(*) AS row_count FROM purchase_orders WHERE UPPER(status) = :p0 LIMIT 200",
+   "params": {
+    "p0": "OPEN"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "open"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "T8",
+   "type": "Total",
+   "question": "total supplier payments made in cash",
+   "correct": true,
+   "ran": true,
+   "seconds": 18.3,
+   "sql": "SELECT SUM(amount) AS sum_amount FROM supplier_payments WHERE UPPER(payment_mode) = :p0 LIMIT 200",
+   "params": {
+    "p0": "CASH"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "amount"
+    ],
+    "filters": [
+     {
+      "column": "payment_mode",
+      "op": "=",
+      "value": "cash"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "T8",
+   "type": "Total",
+   "question": "total supplier payments made in cash",
+   "correct": true,
+   "ran": true,
+   "seconds": 14.2,
+   "sql": "SELECT SUM(amount) \nFROM supplier_payments \nWHERE payment_mode = 'Cash'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "T8",
+   "type": "Total",
+   "question": "total supplier payments made in cash",
+   "correct": true,
+   "ran": true,
+   "seconds": 19.9,
+   "sql": "SELECT SUM(amount) AS sum_amount FROM supplier_payments WHERE UPPER(payment_mode) = :p0 LIMIT 200",
+   "params": {
+    "p0": "CASH"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "amount"
+    ],
+    "filters": [
+     {
+      "column": "payment_mode",
+      "op": "=",
+      "value": "cash"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "T9",
+   "type": "Total",
+   "question": "What is the average credit limit of our customers?",
+   "correct": true,
+   "ran": true,
+   "seconds": 14.2,
+   "sql": "SELECT AVG(credit_limit) AS avg_credit_limit FROM customers LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "customers",
+    "group_by": "",
+    "total": "avg",
+    "columns": [
+     "credit_limit"
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "T9",
+   "type": "Total",
+   "question": "What is the average credit limit of our customers?",
+   "correct": true,
+   "ran": true,
+   "seconds": 11.0,
+   "sql": "SELECT AVG(credit_limit) FROM customers",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "T9",
+   "type": "Total",
+   "question": "What is the average credit limit of our customers?",
+   "correct": true,
+   "ran": true,
+   "seconds": 9.8,
+   "sql": "SELECT AVG(credit_limit) AS avg_credit_limit FROM customers LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "customers",
+    "group_by": "",
+    "total": "avg",
+    "columns": [
+     "credit_limit"
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "T10",
+   "type": "Total",
+   "question": "number of sales invoices that are unpaid",
+   "correct": true,
+   "ran": true,
+   "seconds": 23.7,
+   "sql": "SELECT COUNT(*) AS row_count FROM sales_invoices WHERE UPPER(status) = :p0 LIMIT 200",
+   "params": {
+    "p0": "UNPAID"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_invoices",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "unpaid"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "T10",
+   "type": "Total",
+   "question": "number of sales invoices that are unpaid",
+   "correct": false,
+   "ran": true,
+   "seconds": 16.2,
+   "sql": "SELECT COUNT(*) FROM sales_invoices WHERE status = 'unpaid'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "T10",
+   "type": "Total",
+   "question": "number of sales invoices that are unpaid",
+   "correct": true,
+   "ran": true,
+   "seconds": 28.2,
+   "sql": "SELECT COUNT(*) AS row_count FROM sales_invoices WHERE UPPER(status) = :p0 LIMIT 200",
+   "params": {
+    "p0": "UNPAID"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_invoices",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "unpaid"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "T11",
+   "type": "Total",
+   "question": "maximum basic salary in the Stores department",
+   "correct": true,
+   "ran": true,
+   "seconds": 25.1,
+   "sql": "SELECT MAX(basic_salary) AS max_basic_salary FROM employees WHERE UPPER(department) = :p0 LIMIT 200",
+   "params": {
+    "p0": "STORES"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "max",
+    "columns": [
+     "basic_salary"
+    ],
+    "filters": [
+     {
+      "column": "department",
+      "op": "=",
+      "value": "Stores"
+     }
+    ],
+    "order_by": "",
+    "descending": true,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "T11",
+   "type": "Total",
+   "question": "maximum basic salary in the Stores department",
+   "correct": true,
+   "ran": true,
+   "seconds": 21.7,
+   "sql": "SELECT MAX(basic_salary) FROM employees WHERE department = 'Stores'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "T11",
+   "type": "Total",
+   "question": "maximum basic salary in the Stores department",
+   "correct": true,
+   "ran": true,
+   "seconds": 33.1,
+   "sql": "SELECT MAX(basic_salary) AS max_basic_salary FROM employees WHERE UPPER(department) = :p0 LIMIT 200",
+   "params": {
+    "p0": "STORES"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "max",
+    "columns": [
+     "basic_salary"
+    ],
+    "filters": [
+     {
+      "column": "department",
+      "op": "=",
+      "value": "Stores"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "T12",
+   "type": "Total",
+   "question": "total leave days in 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 33.8,
+   "sql": "SELECT SUM(days) AS sum_days FROM leave_applications WHERE from_date >= :p0 AND from_date < :p1 LIMIT 200",
+   "params": {
+    "p0": "2025-01-01 00:00:00",
+    "p1": "2025-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "days"
+    ],
+    "filters": [
+     {
+      "column": "from_date",
+      "op": ">=",
+      "value": "2025"
+     },
+     {
+      "column": "from_date",
+      "op": "<",
+      "value": "2025"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "T12",
+   "type": "Total",
+   "question": "total leave days in 2025",
+   "correct": true,
+   "ran": true,
+   "seconds": 23.8,
+   "sql": "SELECT SUM(days) FROM leave_applications WHERE from_date >= '2025-01-01' AND from_date <= '2025-12-31'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "T12",
+   "type": "Total",
+   "question": "total leave days in 2025",
+   "correct": true,
+   "ran": true,
+   "seconds": 34.7,
+   "sql": "SELECT SUM(days) AS sum_days FROM leave_applications WHERE from_date >= :p0 AND from_date < :p1 LIMIT 200",
+   "params": {
+    "p0": "2025-01-01 00:00:00",
+    "p1": "2026-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "",
+    "total": "sum",
+    "columns": [
+     "days"
+    ],
+    "filters": [
+     {
+      "column": "from_date",
+      "op": "=",
+      "value": "2025"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "G7",
+   "type": "Group",
+   "question": "How many suppliers do we have in each city?",
+   "correct": true,
+   "ran": true,
+   "seconds": 21.5,
+   "sql": "SELECT city, COUNT(*) AS row_count FROM suppliers GROUP BY city ORDER BY city LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "suppliers",
+    "group_by": "city",
+    "total": "count",
+    "columns": [
+     "city"
+    ],
+    "filters": [],
+    "order_by": "city",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "G7",
+   "type": "Group",
+   "question": "How many suppliers do we have in each city?",
+   "correct": true,
+   "ran": true,
+   "seconds": 18.6,
+   "sql": "SELECT city, COUNT(id) as supplier_count \nFROM suppliers \nGROUP BY city",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "G7",
+   "type": "Group",
+   "question": "How many suppliers do we have in each city?",
+   "correct": true,
+   "ran": true,
+   "seconds": 25.1,
+   "sql": "SELECT city, COUNT(*) AS row_count FROM suppliers GROUP BY city ORDER BY city LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "suppliers",
+    "group_by": "city",
+    "total": "count",
+    "columns": [
+     "city"
+    ],
+    "order_by": "city",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "G8",
+   "type": "Group",
+   "question": "total loan amount by department",
+   "correct": true,
+   "ran": true,
+   "seconds": 28.1,
+   "sql": "SELECT department, SUM(loan_amount) AS sum_loan_amount FROM loan_requests GROUP BY department ORDER BY department LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "department",
+    "total": "sum",
+    "columns": [
+     "loan_amount"
+    ],
+    "order_by": "department",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "G8",
+   "type": "Group",
+   "question": "total loan amount by department",
+   "correct": true,
+   "ran": true,
+   "seconds": 23.3,
+   "sql": "SELECT department, SUM(loan_amount) as total_loan_amount\nFROM loan_requests\nGROUP BY department",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "G8",
+   "type": "Group",
+   "question": "total loan amount by department",
+   "correct": true,
+   "ran": true,
+   "seconds": 16.9,
+   "sql": "SELECT department, SUM(loan_amount) AS sum_loan_amount FROM loan_requests GROUP BY department ORDER BY department LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "department",
+    "total": "sum",
+    "columns": [
+     "loan_amount"
+    ],
+    "order_by": "department",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "G9",
+   "type": "Group",
+   "question": "average unit price by category",
+   "correct": true,
+   "ran": true,
+   "seconds": 21.2,
+   "sql": "SELECT category, AVG(unit_price) AS avg_unit_price FROM items GROUP BY category ORDER BY avg_unit_price DESC LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "items",
+    "group_by": "category",
+    "total": "avg",
+    "columns": [
+     "unit_price"
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "G9",
+   "type": "Group",
+   "question": "average unit price by category",
+   "correct": true,
+   "ran": true,
+   "seconds": 21.0,
+   "sql": "SELECT category, AVG(unit_price) as average_unit_price\nFROM items\nGROUP BY category",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "G9",
+   "type": "Group",
+   "question": "average unit price by category",
+   "correct": true,
+   "ran": true,
+   "seconds": 21.4,
+   "sql": "SELECT category, AVG(unit_price) AS avg_unit_price FROM items GROUP BY category ORDER BY avg_unit_price DESC LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "items",
+    "group_by": "category",
+    "total": "avg",
+    "columns": [
+     "unit_price"
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "G10",
+   "type": "Group",
+   "question": "total balance quantity by warehouse",
+   "correct": true,
+   "ran": true,
+   "seconds": 24.1,
+   "sql": "SELECT warehouse, SUM(balance_qty) AS sum_balance_qty FROM stock_balance GROUP BY warehouse ORDER BY warehouse LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "stock_balance",
+    "group_by": "warehouse",
+    "total": "sum",
+    "columns": [
+     "balance_qty"
+    ],
+    "order_by": "warehouse",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "G10",
+   "type": "Group",
+   "question": "total balance quantity by warehouse",
+   "correct": true,
+   "ran": true,
+   "seconds": 22.8,
+   "sql": "SELECT warehouse, SUM(balance_qty) as total_balance_qty\nFROM stock_balance\nGROUP BY warehouse",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "G10",
+   "type": "Group",
+   "question": "total balance quantity by warehouse",
+   "correct": true,
+   "ran": true,
+   "seconds": 15.3,
+   "sql": "SELECT warehouse, SUM(balance_qty) AS sum_balance_qty FROM stock_balance GROUP BY warehouse ORDER BY warehouse LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "stock_balance",
+    "group_by": "warehouse",
+    "total": "sum",
+    "columns": [
+     "balance_qty"
+    ],
+    "order_by": "warehouse",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "G11",
+   "type": "Group",
+   "question": "number of leave applications by leave type",
+   "correct": true,
+   "ran": true,
+   "seconds": 29.2,
+   "sql": "SELECT leave_type, COUNT(*) AS row_count FROM leave_applications GROUP BY leave_type ORDER BY leave_type LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "leave_type",
+    "total": "count",
+    "columns": [
+     "leave_type"
+    ],
+    "order_by": "leave_type",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "G11",
+   "type": "Group",
+   "question": "number of leave applications by leave type",
+   "correct": true,
+   "ran": true,
+   "seconds": 23.8,
+   "sql": "SELECT leave_type, COUNT(*) as count FROM leave_applications GROUP BY leave_type",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "G11",
+   "type": "Group",
+   "question": "number of leave applications by leave type",
+   "correct": true,
+   "ran": true,
+   "seconds": 21.7,
+   "sql": "SELECT leave_type, COUNT(*) AS row_count FROM leave_applications GROUP BY leave_type ORDER BY leave_type LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "leave_type",
+    "total": "count",
+    "columns": [
+     "leave_type"
+    ],
+    "order_by": "leave_type",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "G12",
+   "type": "Group",
+   "question": "sum of downtime minutes by section",
+   "correct": true,
+   "ran": true,
+   "seconds": 25.2,
+   "sql": "SELECT section, SUM(minutes) AS sum_minutes FROM machine_downtime GROUP BY section ORDER BY sum_minutes LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "machine_downtime",
+    "group_by": "section",
+    "total": "sum",
+    "columns": [
+     "minutes"
+    ],
+    "order_by": "minutes",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "G12",
+   "type": "Group",
+   "question": "sum of downtime minutes by section",
+   "correct": true,
+   "ran": true,
+   "seconds": 18.9,
+   "sql": "SELECT section, SUM(minutes) as total_minutes FROM machine_downtime GROUP BY section",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "G12",
+   "type": "Group",
+   "question": "sum of downtime minutes by section",
+   "correct": true,
+   "ran": true,
+   "seconds": 16.4,
+   "sql": "SELECT section, SUM(minutes) AS sum_minutes FROM machine_downtime GROUP BY section ORDER BY sum_minutes LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "machine_downtime",
+    "group_by": "section",
+    "total": "sum",
+    "columns": [
+     "minutes"
+    ],
+    "order_by": "minutes",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "P6",
+   "type": "Trend",
+   "question": "monthly supplier payment amount in 2024",
+   "correct": false,
+   "ran": true,
+   "seconds": 50.0,
+   "sql": "SELECT DATE_FORMAT(payment_date, '%Y-%m') AS payment_date_month, SUM(amount) AS sum_amount FROM supplier_payments WHERE payment_date >= :p0 AND payment_date < :p1 GROUP BY DATE_FORMAT(payment_date, '%Y-%m') ORDER BY payment_date_month LIMIT 200",
+   "params": {
+    "p0": "2024-01-01 00:00:00",
+    "p1": "2024-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "payment_date",
+    "total": "sum",
+    "columns": [
+     "amount"
+    ],
+    "filters": [
+     {
+      "column": "payment_date",
+      "op": ">=",
+      "value": "2024"
+     },
+     {
+      "column": "payment_date",
+      "op": "<",
+      "value": "2024"
+     }
+    ],
+    "order_by": "payment_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "P6",
+   "type": "Trend",
+   "question": "monthly supplier payment amount in 2024",
+   "correct": false,
+   "ran": true,
+   "seconds": 24.0,
+   "sql": "SELECT SUM(amount) \nFROM supplier_payments \nWHERE strftime('%Y', payment_date) = '2024'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "P6",
+   "type": "Trend",
+   "question": "monthly supplier payment amount in 2024",
+   "correct": true,
+   "ran": true,
+   "seconds": 41.5,
+   "sql": "SELECT DATE_FORMAT(payment_date, '%Y-%m') AS payment_date_month, SUM(amount) AS sum_amount FROM supplier_payments WHERE payment_date >= :p0 AND payment_date < :p1 GROUP BY DATE_FORMAT(payment_date, '%Y-%m') ORDER BY payment_date_month LIMIT 200",
+   "params": {
+    "p0": "2024-01-01 00:00:00",
+    "p1": "2025-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "payment_date",
+    "total": "sum",
+    "columns": [
+     "amount"
+    ],
+    "filters": [
+     {
+      "column": "payment_date",
+      "op": "=",
+      "value": "2024"
+     }
+    ],
+    "order_by": "payment_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "P7",
+   "type": "Trend",
+   "question": "yearly number of purchase orders",
+   "correct": true,
+   "ran": true,
+   "seconds": 32.6,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y') AS order_date_year, COUNT(*) AS row_count FROM purchase_orders GROUP BY DATE_FORMAT(order_date, '%Y') ORDER BY order_date_year DESC LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "order_date",
+    "total": "count",
+    "columns": [
+     "order_date"
+    ],
+    "order_by": "order_date",
+    "descending": true,
+    "period": "year"
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "P7",
+   "type": "Trend",
+   "question": "yearly number of purchase orders",
+   "correct": false,
+   "ran": true,
+   "seconds": 22.1,
+   "sql": "SELECT COUNT(*) FROM purchase_orders WHERE strftime('%Y', order_date) = '2026'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "P7",
+   "type": "Trend",
+   "question": "yearly number of purchase orders",
+   "correct": true,
+   "ran": true,
+   "seconds": 20.2,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y') AS order_date_year, COUNT(*) AS row_count FROM purchase_orders GROUP BY DATE_FORMAT(order_date, '%Y') ORDER BY order_date_year DESC LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "order_date",
+    "total": "count",
+    "columns": [
+     "order_date"
+    ],
+    "order_by": "order_date",
+    "descending": true,
+    "period": "year"
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "P8",
+   "type": "Trend",
+   "question": "sales invoice net amount by month for 2025",
+   "correct": false,
+   "ran": true,
+   "seconds": 48.6,
+   "sql": "SELECT DATE_FORMAT(invoice_date, '%Y-%m') AS invoice_date_month, SUM(net_amount) AS sum_net_amount FROM sales_invoices WHERE invoice_date >= :p0 GROUP BY DATE_FORMAT(invoice_date, '%Y-%m') ORDER BY invoice_date_month LIMIT 200",
+   "params": {
+    "p0": "2025-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_invoices",
+    "group_by": "invoice_date",
+    "total": "sum",
+    "columns": [
+     "net_amount"
+    ],
+    "filters": [
+     {
+      "column": "invoice_date",
+      "op": ">=",
+      "value": "2025"
+     }
+    ],
+    "order_by": "invoice_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "P8",
+   "type": "Trend",
+   "question": "sales invoice net amount by month for 2025",
+   "correct": true,
+   "ran": true,
+   "seconds": 39.7,
+   "sql": "SELECT strftime('%Y-%m', sales_invoices.invoice_date) AS month, SUM(sales_invoices.net_amount) AS total_net_amount\nFROM sales_invoices\nWHERE strftime('%Y', sales_invoices.invoice_date) = '2025'\nGROUP BY month",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "P8",
+   "type": "Trend",
+   "question": "sales invoice net amount by month for 2025",
+   "correct": true,
+   "ran": true,
+   "seconds": 45.1,
+   "sql": "SELECT DATE_FORMAT(invoice_date, '%Y-%m') AS invoice_date_month, SUM(net_amount) AS sum_net_amount FROM sales_invoices WHERE invoice_date >= :p0 AND invoice_date < :p1 GROUP BY DATE_FORMAT(invoice_date, '%Y-%m') ORDER BY invoice_date_month LIMIT 200",
+   "params": {
+    "p0": "2025-01-01 00:00:00",
+    "p1": "2026-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_invoices",
+    "group_by": "invoice_date",
+    "total": "sum",
+    "columns": [
+     "net_amount"
+    ],
+    "filters": [
+     {
+      "column": "invoice_date",
+      "op": "=",
+      "value": "2025"
+     }
+    ],
+    "order_by": "invoice_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "P9",
+   "type": "Trend",
+   "question": "monthly leave days in 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 45.6,
+   "sql": "SELECT DATE_FORMAT(from_date, '%Y-%m') AS from_date_month, SUM(days) AS sum_days FROM leave_applications WHERE from_date >= :p0 AND from_date < :p1 GROUP BY DATE_FORMAT(from_date, '%Y-%m') ORDER BY from_date_month DESC LIMIT 200",
+   "params": {
+    "p0": "2026-01-01 00:00:00",
+    "p1": "2026-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "from_date",
+    "total": "sum",
+    "columns": [
+     "days"
+    ],
+    "filters": [
+     {
+      "column": "from_date",
+      "op": ">=",
+      "value": "2026"
+     },
+     {
+      "column": "from_date",
+      "op": "<",
+      "value": "2026"
+     }
+    ],
+    "order_by": "from_date",
+    "descending": true,
+    "period": "month"
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "P9",
+   "type": "Trend",
+   "question": "monthly leave days in 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 23.7,
+   "sql": "SELECT SUM(days) FROM leave_applications WHERE strftime('%Y-%m', from_date) = '2026'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "P9",
+   "type": "Trend",
+   "question": "monthly leave days in 2026",
+   "correct": true,
+   "ran": true,
+   "seconds": 31.8,
+   "sql": "SELECT DATE_FORMAT(from_date, '%Y-%m') AS from_date_month, SUM(days) AS sum_days FROM leave_applications WHERE from_date >= :p0 AND from_date < :p1 GROUP BY DATE_FORMAT(from_date, '%Y-%m') ORDER BY from_date_month LIMIT 200",
+   "params": {
+    "p0": "2026-01-01 00:00:00",
+    "p1": "2027-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "leave_applications",
+    "group_by": "from_date",
+    "total": "sum",
+    "columns": [
+     "days"
+    ],
+    "filters": [
+     {
+      "column": "from_date",
+      "op": "=",
+      "value": "2026"
+     }
+    ],
+    "order_by": "from_date",
+    "descending": false,
+    "period": "month"
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "P10",
+   "type": "Trend",
+   "question": "loan amount per year",
+   "correct": true,
+   "ran": true,
+   "seconds": 23.0,
+   "sql": "SELECT DATE_FORMAT(request_date, '%Y') AS request_date_year, SUM(loan_amount) AS sum_loan_amount FROM loan_requests GROUP BY DATE_FORMAT(request_date, '%Y') ORDER BY request_date_year LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "request_date",
+    "total": "sum",
+    "columns": [
+     "loan_amount"
+    ],
+    "order_by": "request_date",
+    "descending": false,
+    "period": "year"
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "P10",
+   "type": "Trend",
+   "question": "loan amount per year",
+   "correct": true,
+   "ran": true,
+   "seconds": 19.0,
+   "sql": "SELECT SUM(loan_amount) as TotalLoanAmount, strftime('%Y', request_date) as Year FROM loan_requests GROUP BY Year",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "P10",
+   "type": "Trend",
+   "question": "loan amount per year",
+   "correct": true,
+   "ran": true,
+   "seconds": 13.9,
+   "sql": "SELECT DATE_FORMAT(request_date, '%Y') AS request_date_year, SUM(loan_amount) AS sum_loan_amount FROM loan_requests GROUP BY DATE_FORMAT(request_date, '%Y') ORDER BY request_date_year LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "loan_requests",
+    "group_by": "request_date",
+    "total": "sum",
+    "columns": [
+     "loan_amount"
+    ],
+    "order_by": "request_date",
+    "descending": false,
+    "period": "year"
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "C4",
+   "type": "Comparison",
+   "question": "compare purchase order amount 2025 vs 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 41.7,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y') AS order_date_year, SUM(total_amount) AS sum_total_amount FROM purchase_orders WHERE order_date >= :p0 AND order_date < :p1 GROUP BY DATE_FORMAT(order_date, '%Y') ORDER BY order_date_year LIMIT 200",
+   "params": {
+    "p0": "2025-01-01 00:00:00",
+    "p1": "2026-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [
+     {
+      "column": "order_date",
+      "op": ">=",
+      "value": "2025"
+     },
+     {
+      "column": "order_date",
+      "op": "<",
+      "value": "2026"
+     }
+    ],
+    "order_by": "order_date",
+    "descending": false,
+    "period": "year"
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "C4",
+   "type": "Comparison",
+   "question": "compare purchase order amount 2025 vs 2026",
+   "correct": false,
+   "ran": true,
+   "seconds": 23.6,
+   "sql": "SELECT SUM(total_amount) FROM purchase_orders WHERE strftime('%Y', order_date) = '2025' UNION ALL SELECT SUM(total_amount) FROM purchase_orders WHERE strftime('%Y', order_date) = '2026'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "C4",
+   "type": "Comparison",
+   "question": "compare purchase order amount 2025 vs 2026",
+   "correct": true,
+   "ran": true,
+   "seconds": 48.3,
+   "sql": "SELECT DATE_FORMAT(order_date, '%Y') AS order_date_year, SUM(total_amount) AS sum_total_amount FROM purchase_orders WHERE ((order_date >= :p0 AND order_date < :p1) OR (order_date >= :p2 AND order_date < :p3)) GROUP BY DATE_FORMAT(order_date, '%Y') ORDER BY order_date_year LIMIT 200",
+   "params": {
+    "p0": "2025-01-01 00:00:00",
+    "p1": "2026-01-01 00:00:00",
+    "p2": "2026-01-01 00:00:00",
+    "p3": "2027-01-01 00:00:00"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "order_date",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [
+     {
+      "column": "order_date",
+      "op": "=",
+      "value": "2025"
+     },
+     {
+      "column": "order_date",
+      "op": "=",
+      "value": "2026"
+     }
+    ],
+    "order_by": "order_date",
+    "descending": false,
+    "period": "year"
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "C5",
+   "type": "Comparison",
+   "question": "compare total sales order amount of North vs South",
+   "correct": true,
+   "ran": true,
+   "seconds": 46.1,
+   "sql": "SELECT region, SUM(total_amount) AS sum_total_amount FROM sales_orders WHERE ((UPPER(region) = :p0) OR (UPPER(region) = :p1)) GROUP BY region ORDER BY sum_total_amount DESC LIMIT 200",
+   "params": {
+    "p0": "NORTH",
+    "p1": "SOUTH"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "region",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [
+     {
+      "column": "region",
+      "op": "=",
+      "value": "North"
+     },
+     {
+      "column": "region",
+      "op": "=",
+      "value": "South"
+     }
+    ],
+    "order_by": "total_amount",
+    "descending": true,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "C5",
+   "type": "Comparison",
+   "question": "compare total sales order amount of North vs South",
+   "correct": true,
+   "ran": true,
+   "seconds": 11.2,
+   "sql": "SELECT \n    region,\n    SUM(total_amount) AS total_sales\nFROM \n    sales_orders\nWHERE \n    region IN ('North', 'South')\nGROUP BY \n    region",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "C5",
+   "type": "Comparison",
+   "question": "compare total sales order amount of North vs South",
+   "correct": true,
+   "ran": true,
+   "seconds": 45.6,
+   "sql": "SELECT region, SUM(total_amount) AS sum_total_amount FROM sales_orders WHERE ((UPPER(region) = :p0) OR (UPPER(region) = :p1)) GROUP BY region ORDER BY sum_total_amount DESC LIMIT 200",
+   "params": {
+    "p0": "NORTH",
+    "p1": "SOUTH"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "region",
+    "total": "sum",
+    "columns": [
+     "total_amount"
+    ],
+    "filters": [
+     {
+      "column": "region",
+      "op": "=",
+      "value": "North"
+     },
+     {
+      "column": "region",
+      "op": "=",
+      "value": "South"
+     }
+    ],
+    "order_by": "total_amount",
+    "descending": true,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "C6",
+   "type": "Comparison",
+   "question": "number of employees by department and status",
+   "correct": true,
+   "ran": true,
+   "seconds": 29.4,
+   "sql": "SELECT department, status, COUNT(*) AS row_count FROM employees GROUP BY department, status ORDER BY department LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "department",
+    "split_by": "status",
+    "total": "count",
+    "columns": [
+     "department",
+     "status"
+    ],
+    "order_by": "department",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "C6",
+   "type": "Comparison",
+   "question": "number of employees by department and status",
+   "correct": true,
+   "ran": true,
+   "seconds": 17.4,
+   "sql": "SELECT department, status, COUNT(*) as count \nFROM employees \nGROUP BY department, status",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "C6",
+   "type": "Comparison",
+   "question": "number of employees by department and status",
+   "correct": true,
+   "ran": true,
+   "seconds": 17.5,
+   "sql": "SELECT department, status, COUNT(*) AS row_count FROM employees GROUP BY department, status ORDER BY department LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "department",
+    "split_by": "status",
+    "total": "count",
+    "columns": [
+     "department",
+     "status"
+    ],
+    "order_by": "department",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "B5",
+   "type": "Beyond design",
+   "question": "How many purchase orders went to suppliers in Singapore?",
+   "correct": false,
+   "ran": true,
+   "seconds": 31.4,
+   "sql": "SELECT COUNT(*) AS row_count FROM purchase_orders LIMIT 200",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "supplier_id",
+      "op": "=",
+      "value": "Singapore"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "B5",
+   "type": "Beyond design",
+   "question": "How many purchase orders went to suppliers in Singapore?",
+   "correct": false,
+   "ran": true,
+   "seconds": 28.2,
+   "sql": "SELECT COUNT(*) \nFROM purchase_orders \nJOIN suppliers ON purchase_orders.supplier_id = suppliers.id \nWHERE suppliers.country = 'Singapore' AND purchase_orders.order_date <= '2026-12-15'",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "B5",
+   "type": "Beyond design",
+   "question": "How many purchase orders went to suppliers in Singapore?",
+   "correct": false,
+   "ran": true,
+   "seconds": 30.6,
+   "sql": "SELECT COUNT(*) AS row_count FROM purchase_orders WHERE UPPER(status) = :p0 LIMIT 200",
+   "params": {
+    "p0": "SINGAPORE"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "purchase_orders",
+    "group_by": "",
+    "total": "count",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "Singapore"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "B6",
+   "type": "Beyond design",
+   "question": "Which departments have more than 40 employees?",
+   "correct": false,
+   "ran": true,
+   "seconds": 27.3,
+   "sql": "SELECT department FROM employees LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "department"
+    ],
+    "filters": [
+     {
+      "column": "department",
+      "op": ">",
+      "value": "40"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "B6",
+   "type": "Beyond design",
+   "question": "Which departments have more than 40 employees?",
+   "correct": false,
+   "ran": true,
+   "seconds": 16.6,
+   "sql": "SELECT department FROM employees GROUP BY department HAVING COUNT(id) > 40",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "B6",
+   "type": "Beyond design",
+   "question": "Which departments have more than 40 employees?",
+   "correct": false,
+   "ran": true,
+   "seconds": 31.3,
+   "sql": "SELECT department FROM employees WHERE basic_salary > :p0 LIMIT 100",
+   "params": {
+    "p0": "40"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "employees",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "department"
+    ],
+    "filters": [
+     {
+      "column": "basic_salary",
+      "op": ">",
+      "value": "40"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "B7",
+   "type": "Beyond design",
+   "question": "What percentage of sales orders were cancelled?",
+   "correct": false,
+   "ran": true,
+   "seconds": 23.6,
+   "sql": "SELECT status FROM sales_orders WHERE UPPER(status) = :p0 LIMIT 100",
+   "params": {
+    "p0": "CANCELLED"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "cancelled"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "B7",
+   "type": "Beyond design",
+   "question": "What percentage of sales orders were cancelled?",
+   "correct": false,
+   "ran": true,
+   "seconds": 25.1,
+   "sql": "SELECT \n    (COUNT(CASE WHEN status = 'cancelled' THEN 1 ELSE NULL END) * 100.0 / COUNT(*)) as percentage_cancelled\nFROM \n    sales_orders",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "B7",
+   "type": "Beyond design",
+   "question": "What percentage of sales orders were cancelled?",
+   "correct": false,
+   "ran": true,
+   "seconds": 27.8,
+   "sql": "SELECT status FROM sales_orders WHERE UPPER(status) = :p0 LIMIT 100",
+   "params": {
+    "p0": "CANCELLED"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "sales_orders",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "status",
+      "op": "=",
+      "value": "cancelled"
+     }
+    ],
+    "order_by": "",
+    "descending": false,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "plugin",
+   "id": "B8",
+   "type": "Beyond design",
+   "question": "supplier payments in the last 30 days",
+   "correct": false,
+   "ran": true,
+   "seconds": 31.7,
+   "sql": "SELECT payment_date, supplier_name, payment_mode, voucher_no, amount, status FROM supplier_payments ORDER BY payment_date DESC LIMIT 100",
+   "params": {},
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "payment_date",
+     "supplier_name",
+     "payment_mode",
+     "voucher_no",
+     "amount",
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "payment_date",
+      "op": ">",
+      "value": "30"
+     }
+    ],
+    "order_by": "payment_date",
+    "descending": true,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "direct",
+   "id": "B8",
+   "type": "Beyond design",
+   "question": "supplier payments in the last 30 days",
+   "correct": true,
+   "ran": true,
+   "seconds": 38.8,
+   "sql": "SELECT supplier_payments.id, supplier_payments.voucher_no, supplier_payments.supplier_name, supplier_payments.payment_date, supplier_payments.payment_mode, supplier_payments.amount, supplier_payments.status \nFROM supplier_payments \nJOIN suppliers ON supplier_payments.supplier_name = suppliers.supplier_name \nWHERE supplier_payments.payment_date >= date('2026-12-15', '-30 days')",
+   "params": {},
+   "error": null,
+   "plan": null,
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  },
+  {
+   "arm": "revised",
+   "id": "B8",
+   "type": "Beyond design",
+   "question": "supplier payments in the last 30 days",
+   "correct": false,
+   "ran": true,
+   "seconds": 30.3,
+   "sql": "SELECT payment_date, supplier_name, payment_mode, voucher_no, amount, status FROM supplier_payments WHERE amount = :p0 ORDER BY payment_date DESC LIMIT 100",
+   "params": {
+    "p0": "30"
+   },
+   "error": null,
+   "plan": {
+    "source_id": 1,
+    "table": "supplier_payments",
+    "group_by": "",
+    "total": "",
+    "columns": [
+     "payment_date",
+     "supplier_name",
+     "payment_mode",
+     "voucher_no",
+     "amount",
+     "status"
+    ],
+    "filters": [
+     {
+      "column": "amount",
+      "op": "=",
+      "value": "30"
+     }
+    ],
+    "order_by": "payment_date",
+    "descending": true,
+    "period": ""
+   },
+   "part": "second",
+   "model": "deepseek-coder:6.7b"
+  }
+ ]
+}

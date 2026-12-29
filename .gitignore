@@ -1,0 +1,29 @@
+# secrets and local configuration
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# local data: the plug-in store holds connection settings and search history
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# logs and editor leftovers
+*.log
+~$*
+.DS_Store
+Thumbs.db
