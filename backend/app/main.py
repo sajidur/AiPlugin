@@ -11,14 +11,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from . import models
-from .ai import compile_plan, humanize, plan
+from . import knowledge, models, rules as rules_mod
+from .ai import compile_plan, humanize, plan, recognized_values
 from .learning import recall, record
 from .navigation import clean_path, current_path, match_pages, navigation_target, page_link, remember_pages
 from .config import settings
 from .connectors import discover_api, discover_database_schema, fetch_api, fetch_mysql, fetch_oracle, fetch_sqlserver, normalize_api_base
 from .db import Base, engine, get_db
-from .schemas import DiscoveryRequest, EndpointSelection, FeedbackRequest, PageCreate, PageUpdate, PolicyCreate, SearchRequest, SearchResponse, SourceCreate, TelemetryBatch, TokenRequest, WorkspaceCreate
+from .schemas import (DiscoveryRequest, DocumentCreate, EndpointSelection, FeedbackRequest, GlossaryTest, PageCreate,
+                      PageUpdate, PolicyCreate, SearchRequest, SearchResponse, SourceCreate, TelemetryBatch, TokenRequest,
+                      WorkspaceCreate, WorkspaceRulesBody)
 from .security import get_identity, issue_token
 
 models.Base.metadata.create_all(bind=engine)
@@ -318,7 +320,8 @@ def _ensure_schema(db: Session, db_source: models.DataSource) -> None:
     db.add(db_source)
 
 
-async def _run_plan(plan_data: dict, sources: list, endpoint_by_id: dict, identity: dict) -> tuple:
+async def _run_plan(plan_data: dict, sources: list, endpoint_by_id: dict, identity: dict,
+                    timeout_seconds: int = 5) -> tuple:
     chosen_endpoint = endpoint_by_id.get(plan_data.get("source_id"))
     source = next((s for s in sources if (chosen_endpoint and s.id == chosen_endpoint.source_id) or s.id == plan_data.get("source_id")), None)
     if not source:
@@ -340,7 +343,8 @@ async def _run_plan(plan_data: dict, sources: list, endpoint_by_id: dict, identi
                                     "upstream_token": (identity.get("api_tokens") or {}).get(str(source.id))})
         else:
             fetch = {"sqlserver": fetch_sqlserver, "oracle": fetch_oracle}.get(source.kind, fetch_mysql)
-            rows = fetch(source.config, decrypt_credential(source.secret_ciphertext), query, plan_data.get("params") or {})
+            rows = fetch(source.config, decrypt_credential(source.secret_ciphertext), query, plan_data.get("params") or {},
+                         timeout_seconds)
     except Exception as exc:
         raise HTTPException(400, f"Source query failed: {str(exc)[:240]}") from exc
     return source, rows
@@ -379,6 +383,23 @@ async def search(body: SearchRequest, request: Request, db: Session = Depends(ge
             return SearchResponse(answer=answer, action="message", suggestions=[page_link(p) for p in others],
                                   planner="navigation", duration_ms=elapsed())
 
+    # Admin rules checked before anything is planned or run.
+    rules = rules_mod.load(db, workspace.id)
+
+    def refuse(answer: str, reason: str) -> SearchResponse:
+        record(db, workspace.id, identity["sub"], body.question, source_id=None, plan=None, sql=None,
+               status="blocked", error=reason, row_count=None, duration_ms=elapsed(), planner="validation",
+               page_path=page_path)
+        return SearchResponse(answer=answer, action="message", planner="validation", duration_ms=elapsed())
+
+    blocked = rules_mod.blocked_term(body.question, rules)
+    if blocked:
+        return refuse(f"Questions about “{blocked}” are not allowed here: your administrator has restricted this topic.",
+                      f"blocked term: {blocked}")
+    if rules_mod.too_short(body.question, rules):
+        return refuse("Please describe what you want to see in a few more words, for example "
+                      "“sales by month in 2025”.", "question too short")
+
     sources = db.scalars(select(models.DataSource).where(models.DataSource.workspace_id == workspace.id,
                                                           models.DataSource.enabled.is_(True))).all()
     policies = db.scalars(select(models.Policy).where(models.Policy.workspace_id == workspace.id,
@@ -410,25 +431,75 @@ async def search(body: SearchRequest, request: Request, db: Session = Depends(ge
             metadata.append({"id": s.id, "name": s.name, "kind": s.kind,
                              "tables": [t for t in s.config.get("schema", []) if str(t.get("name", "")).lower() in allowlisted]})
 
+    # Hidden columns are removed before planning: the model can neither show nor filter on them.
+    metadata = rules_mod.hide_columns(metadata, rules)
+    # Business terms from uploaded documents, linked to the schema this user can see.
+    terms = knowledge.relink(knowledge.match_terms(body.question, _workspace_terms(db, workspace.id)), metadata)
+
     # A repeated question that worked before reuses its plan (no model call); similar ones become examples.
     # The page the question was asked on is a hint for which tables it is about ("pending ones here").
     context = " ".join(part for part in (body.page.title if body.page else "", page_path or "") if part)
     reuse, examples = recall(db, workspace.id, body.question, {s.id for s in sources if s.kind in SQL_SOURCE_KINDS},
                              page_path)
+    strict = rules["completeness"] in ("strict", "block")
     plan_data, planner = (compile_plan(reuse, metadata) if reuse else None), "reused"
+    if plan_data and strict:
+        learned_for = {(reuse.get("source_id"), reuse.get("table"))}
+        if rules_mod.unapplied(recognized_values(body.question, metadata, learned_for, context, terms),
+                               plan_data.get("applied_filters", [])):
+            plan_data = None  # learned before strict mode and missing a condition: plan it again
     if not plan_data:
-        plan_data, planner = await plan(body.question, metadata, examples, context), "model"
+        plan_data, planner = await plan(body.question, metadata, examples, context, strict=strict, glossary=terms), "model"
 
     def log(status: str, error: str | None = None, source_id: int | None = None, row_count: int | None = None):
         return record(db, workspace.id, identity["sub"], body.question, source_id=source_id,
                       plan=plan_data.get("plan"), sql=plan_data.get("query") or None, status=status, error=error,
                       row_count=row_count, duration_ms=elapsed(), planner=planner, page_path=page_path)
 
+    views = rules_mod.allowed_views(policies)
+    warnings: list[str] = []
+    planned = plan_data.get("plan") if plan_data.get("query") else None
+    if planned:
+        try:  # row scopes: e.g. a branch manager only ever sees their own branch's rows
+            scopes = rules_mod.scopes_for(planned["table"], roles, claims, rules)
+        except PermissionError as exc:
+            log("blocked", str(exc), plan_data.get("source_id"))
+            raise HTTPException(403, str(exc)) from exc
+        if scopes:
+            scoped = compile_plan(planned, metadata, scopes)
+            if not scoped:
+                log("blocked", "row scope column missing", plan_data.get("source_id"))
+                raise HTTPException(422, f"A row access rule for {planned['table']} names a column that table does not "
+                                         "have, so the search was not run. Ask your administrator to check the rules.")
+            plan_data = {**plan_data, **scoped}
+        required = rules_mod.missing_required(planned["table"], plan_data.get("applied_filters", []), rules)
+        if required:
+            log("blocked", required, plan_data.get("source_id"))
+            return SearchResponse(answer=required, action="message", planner="validation", duration_ms=elapsed())
+        if rules["completeness"] != "off":
+            recognized = plan_data.get("recognized_values")
+            if recognized is None:  # a reused plan
+                recognized = recognized_values(body.question, metadata, {(planned["source_id"], planned["table"])},
+                                               context, terms)
+            missing = rules_mod.unapplied(recognized, plan_data.get("applied_filters", []))
+            quoted = ", ".join(f"“{value}”" for value in missing)
+            if missing and rules["completeness"] == "block":
+                log("blocked", "conditions not applied: " + ", ".join(missing), plan_data.get("source_id"))
+                return SearchResponse(answer=f"I could not apply every condition in your question ({quoted}), so I did not "
+                                             f"run it. Try naming the field, for example “status is {missing[0]}”.",
+                                      action="message", planner="validation", duration_ms=elapsed())
+            if missing:
+                warnings.append(f"Not applied: {quoted}. The results may include rows that do not match "
+                                f"{'it' if len(missing) == 1 else 'them'}.")
     try:
-        source, rows = await _run_plan(plan_data, sources, endpoint_by_id, identity)
+        source, rows = await _run_plan(plan_data, sources, endpoint_by_id, identity, rules["query_timeout_seconds"])
     except HTTPException as exc:
         log("error", str(exc.detail), plan_data.get("source_id"))
         raise
+    rows = rules_mod.strip_hidden(rows, planned["table"] if planned else None, rules)
+    if len(rows) > rules["max_rows"]:
+        rows = rows[:rules["max_rows"]]
+        warnings.append(f"Showing the first {rules['max_rows']} rows, the most your administrator allows.")
     search_id = log("ok", source_id=source.id, row_count=len(rows))
     audit = models.AuditEvent(workspace_id=workspace.id, actor_id=identity["sub"], action="search",
                               detail={"source_id": source.id, "question_length": len(body.question), "rows": len(rows)})
@@ -437,7 +508,49 @@ async def search(body: SearchRequest, request: Request, db: Session = Depends(ge
     return SearchResponse(answer=plan_data.get("explanation", "Results from the connected source."),
                           rows=rows, columns=[f["key"] for f in fields], fields=fields, sources=[source.name],
                           chart=plan_data.get("chart"), search_id=search_id, row_count=len(rows), planner=planner,
-                          duration_ms=round((time.perf_counter() - started) * 1000))
+                          duration_ms=round((time.perf_counter() - started) * 1000), warnings=warnings,
+                          views=views, export=rules["allow_export"], checks=_value_checks(rules, fields),
+                          terms=[{"term": t["term"], "meaning": t["meaning"][:200]} for t in terms])
+
+
+def _value_checks(rules: dict, fields: list[dict]) -> list[dict]:
+    """The admin's value checks, each tied to the result column it applies to (totals included:
+    a check on amount also applies to "sum_amount")."""
+    checks = []
+    for check in rules.get("value_checks") or []:
+        column = check["column"].lower()
+        for field in fields:
+            key = str(field["key"]).lower()
+            if key == column or (key.endswith("_" + column) and key.split("_", 1)[0] in ("sum", "avg", "min", "max")):
+                checks.append({**check, "key": field["key"]})
+    return checks
+
+
+def _workspace_terms(db: Session, workspace_id: int) -> list[dict]:
+    """Glossary terms of the enabled documents, newest document first (it wins on duplicates)."""
+    documents = db.scalars(select(models.KnowledgeDocument).where(models.KnowledgeDocument.workspace_id == workspace_id,
+                                                                  models.KnowledgeDocument.enabled.is_(True))
+                           .order_by(models.KnowledgeDocument.id.desc())).all()
+    terms, seen = [], set()
+    for document in documents:
+        for term in document.terms or []:
+            if isinstance(term, dict) and term.get("term") and term["term"].lower() not in seen:
+                seen.add(term["term"].lower())
+                terms.append(term)
+    return terms
+
+
+def _cached_metadata(db: Session, workspace_id: int) -> list[dict]:
+    """Allowlisted tables of the workspace's SQL sources from the cached schema (no database call)."""
+    sources = db.scalars(select(models.DataSource).where(models.DataSource.workspace_id == workspace_id)).all()
+    metadata = []
+    for source in sources:
+        if source.kind in SQL_SOURCE_KINDS:
+            allowlisted = {str(t).lower() for t in source.config.get("tables", [])}
+            metadata.append({"id": source.id, "name": source.name, "kind": source.kind,
+                             "tables": [t for t in source.config.get("schema") or []
+                                        if isinstance(t, dict) and str(t.get("name", "")).lower() in allowlisted]})
+    return metadata
 
 
 @app.post("/api/search/{search_id}/feedback")
@@ -554,3 +667,125 @@ def list_policies(public_id: str, db: Session = Depends(get_db)):
     return [{"role": p.role, "allowed_source_ids": p.allowed_source_ids,
              "allowed_reports": p.allowed_reports, "row_filter": p.row_filter,
              "user_attribute_rules": p.user_attribute_rules} for p in policies]
+
+
+# Validation rules -----------------------------------------------------------------------------
+
+def _rule_problems(rules: dict, metadata: list[dict]) -> list[str]:
+    """Rules that name a table or column no SQL source has (they would never apply, or would block)."""
+    tables: dict[str, set[str]] = {}
+    for source in metadata:
+        for table in source.get("tables", []):
+            tables.setdefault(str(table.get("name", "")).lower(), set()).update(
+                str(c.get("name", "")).lower() for c in table.get("columns", []) if isinstance(c, dict))
+    if not tables:
+        return []
+    problems = []
+    for kind, items in (("Required condition", rules["required_filters"]), ("Row scope", rules["row_scopes"])):
+        for item in items:
+            if item["table"].lower() not in tables:
+                problems.append(f"{kind}: no table named {item['table']}.")
+            elif item["column"].lower() not in tables[item["table"].lower()]:
+                problems.append(f"{kind}: {item['table']} has no column {item['column']}.")
+    every_column = set().union(*tables.values())
+    for item in rules["hidden_columns"]:
+        table, _, column = item.lower().rpartition(".")
+        if (table and column not in tables.get(table, set())) or (not table and column not in every_column):
+            problems.append(f"Hidden column: {item} was not found.")
+    return problems
+
+
+@app.get("/api/workspaces/{public_id}/rules")
+def get_rules(public_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    rules = rules_mod.load(db, workspace.id)
+    return {"rules": rules, "problems": _rule_problems(rules, _cached_metadata(db, workspace.id))}
+
+
+@app.put("/api/workspaces/{public_id}/rules")
+def put_rules(public_id: str, body: WorkspaceRulesBody, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    rules = rules_mod.save(db, workspace.id, body)
+    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=get_identity(request)["sub"], action="rules.update",
+                             detail={"completeness": rules["completeness"], "max_rows": rules["max_rows"]}))
+    db.commit()
+    return {"rules": rules, "problems": _rule_problems(rules, _cached_metadata(db, workspace.id))}
+
+
+# Document training ----------------------------------------------------------------------------
+
+def _document_item(document: models.KnowledgeDocument, with_terms: bool = True) -> dict:
+    item = {"id": document.id, "name": document.name, "enabled": document.enabled,
+            "term_count": len(document.terms or []), "characters": len(document.content or ""),
+            "created_at": document.created_at.isoformat() if document.created_at else None}
+    if with_terms:
+        item["terms"] = document.terms or []
+    return item
+
+
+@app.get("/api/workspaces/{public_id}/documents")
+def list_documents(public_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    documents = db.scalars(select(models.KnowledgeDocument).where(models.KnowledgeDocument.workspace_id == workspace.id)
+                           .order_by(models.KnowledgeDocument.id.desc())).all()
+    return [_document_item(d) for d in documents]
+
+
+@app.post("/api/workspaces/{public_id}/documents")
+def add_document(public_id: str, body: DocumentCreate, request: Request, db: Session = Depends(get_db)):
+    """Upload a glossary (text, Markdown, CSV/TSV or JSON); its terms are extracted and linked to tables."""
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    try:
+        terms = knowledge.extract_terms(body.name, body.content, _cached_metadata(db, workspace.id))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if not terms:
+        raise HTTPException(422, "No terms were found. Write one term per line as “Term: meaning”, use “## Term” "
+                                 "headings followed by a paragraph, or upload a CSV with term and meaning columns.")
+    document = models.KnowledgeDocument(workspace_id=workspace.id, name=body.name.strip(), content=body.content,
+                                        terms=terms)
+    db.add(document)
+    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=get_identity(request)["sub"], action="document.add",
+                             detail={"name": body.name[:120], "terms": len(terms)}))
+    db.commit(); db.refresh(document)
+    return _document_item(document)
+
+
+@app.put("/api/workspaces/{public_id}/documents/{document_id}")
+def update_document(public_id: str, document_id: int, body: PageUpdate, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    document = db.get(models.KnowledgeDocument, document_id)
+    if not document or document.workspace_id != workspace.id:
+        raise HTTPException(404, "Document not found")
+    document.enabled = body.enabled
+    db.commit()
+    return _document_item(document, with_terms=False)
+
+
+@app.delete("/api/workspaces/{public_id}/documents/{document_id}")
+def delete_document(public_id: str, document_id: int, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    document = db.get(models.KnowledgeDocument, document_id)
+    if not document or document.workspace_id != workspace.id:
+        raise HTTPException(404, "Document not found")
+    db.delete(document)
+    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=get_identity(request)["sub"], action="document.delete",
+                             detail={"name": document.name[:120]}))
+    db.commit()
+    return {"deleted": document_id}
+
+
+@app.post("/api/workspaces/{public_id}/glossary/test")
+def test_glossary(public_id: str, body: GlossaryTest, request: Request, db: Session = Depends(get_db)):
+    """Which uploaded terms a question would use, and the tables they point the planner to."""
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    matched = knowledge.relink(knowledge.match_terms(body.question, _workspace_terms(db, workspace.id)),
+                               _cached_metadata(db, workspace.id))
+    return {"terms": matched}

@@ -73,17 +73,20 @@ By default the widget shows results in its floating panel as a formatted table: 
 
 The table is drawn with `.aiplugin-*` CSS classes, so your stylesheet can restyle it. Values are written as text, never as HTML.
 
-### Reports: table, chart, compare
+### Reports: table, summary, grouped, pivot, chart
 
-Every result comes with a toolbar:
+Every result comes with a toolbar. A search box above every view filters the rows, across all columns or within one.
 
-- **Table**
-  - A search box filters rows, either across all columns or within one.
-  - Click a column header to sort (ascending, then descending, then off); empty values stay last.
-  - A totals row can show **Sum**, **Average**, **Min**, **Max** or **Count**.
-- **Chart**: **Bar**, **Line** or **Pie**, with your choice of X axis and value. **Compare by** draws one series per value of a second column, and rows with the same X are combined using the chosen summary.
-- **Compare**: a pivot table (rows × columns), with row, column and grand totals.
-- **CSV**: downloads the rows currently shown.
+- **Table**: click a column header to sort (ascending, then descending, then off; empty values stay last). A totals row shows **Sum**, **Average**, **Min**, **Max** or **Count**. Columns whose labels share a first word ("Total amount", "Total tax") get a two-level header.
+- **Summary**: cards with the row count, a total per number column (with average, min and max), and the most common values of the first text columns.
+- **Grouped**: rows grouped by a column you choose, with a subtotal under each group and a grand total. Click a group to fold it.
+- **Pivot**: rows × **Columns** × an optional second level (**then by**), for one value or **All values**. The headers merge into up to three levels, with row, column and grand totals.
+- **Chart**: **Bar**, **Stacked bar**, **Horizontal bar** (ranked, for long names), **Line**, **Area** or **Donut**. Pick the X axis and value; **Compare by** draws one series per value of a second column. Hover a bar, slice or point to see its values.
+- **Export** (the view you are looking at): **CSV**, **Excel** (a real `.xlsx` file, so numbers stay numbers and pivot headers stay merged) and **Print / PDF** (a clean printable page; choose "Save as PDF" in the print dialog).
+
+Validation results appear above the report: a yellow notice when the answer may not match the question (for example a condition that could not be applied, or rows cut by the row limit), a blue note for business terms learned from your documents, and status icons on values that fail an admin value check (▲ critical, ! warning, ✓ good).
+
+The floating panel shows example questions (set your own with `data-examples="Sales by month|Top 10 customers|Open orders page"`) and the questions asked during this visit, which are never stored. While a question runs, **Ask** becomes **Cancel**. **Esc** closes the panel and returns focus to where the user was, ⤢ widens it for large reports, and a failed request offers **Try again**.
 
 The question decides the starting view:
 
@@ -96,7 +99,7 @@ The question decides the starting view:
 
 Time words (monthly, yearly, daily, trend, by month) group a date column by period.
 
-To use only the report viewer, for example in an admin page, load the script with `data-mode="renderer"`. It then adds no assistant panel and just exposes `AiPlugin.render(result, element, { view: "table" | "chart" | "pivot" })`.
+To use only the report viewer, for example in an admin page, load the script with `data-mode="renderer"`. It then adds no assistant panel and just exposes `AiPlugin.render(result, element, { view: "table" | "summary" | "grouped" | "pivot" | "chart" })`.
 
 ### Use your own search box or rendering
 
@@ -140,7 +143,11 @@ AiPlugin.open();  // open the floating panel; AiPlugin.close() hides it
 
 - `fields` lists the columns in display order. `type` is `number`, `date` or `text`. Each `key` matches a key in `rows`.
 - `chart` appears only when a bar chart makes sense (a total per group).
-- `planner` is `reused` when an earlier answer to the same question was reused. That takes about 1 s instead of a model call.
+- `planner` is `reused` when an earlier answer to the same question was reused. That takes about 1 s instead of a model call. It is `validation` when an admin rule answered instead, with `action: "message"` (for example a blocked word or a missing required condition).
+- `warnings` lists what the user should know about the answer, such as `Not applied: “unpaid”.` or a row limit.
+- `views` lists the report formats the user's role allows; `export` is `false` when an admin turned exports off.
+- `checks` lists admin value checks, each tied to a result column `key`: `{"key": "qty", "op": "<", "value": "10", "level": "critical", "label": "Low stock"}`.
+- `terms` lists the business terms from uploaded documents that were used to read the question.
 
 ### Feedback and learning
 
@@ -199,6 +206,29 @@ The search response for page requests uses these fields:
 
 - `action: "navigate"` with `navigation: {"label", "url"}`, plus other close matches in `suggestions`;
 - `action: "message"` when no single page matched. `suggestions` then lists the closest pages.
+
+## 6. Validation rules and document training
+
+Both are set in the dashboard (the **Rules** and **Documents** tabs) and enforced by the API on every search, including searches from host apps that call it directly. Their API routes need an admin token for the workspace.
+
+**Validation rules** (`GET`/`PUT /api/workspaces/{id}/rules`):
+
+| Rule | What it does |
+|---|---|
+| Conditions in the question | `off`, `warn` (default: tell the user which values were not applied), `strict` (the planner must place every value written in the question in a filter, with the operator its neighbouring words imply: "above 500" is `> 500`, "in 2025" is the year 2025) or `block` (strict, and refuse when a value still cannot be applied) |
+| Maximum rows, query time limit | Rows per answer (1 to 200). The time limit (1 to 60 s) is set on the database session: MySQL `MAX_EXECUTION_TIME`, the pyodbc query timeout for SQL Server, the python-oracledb call timeout for Oracle |
+| Minimum words, blocked words | Short questions get a request for more detail; questions with a blocked word or phrase are refused before anything runs |
+| Hidden columns | `table.column` or `column`. Removed from the schema the AI sees, so they can be neither shown nor filtered on, and removed from API rows |
+| Required conditions | A question about the table must filter that column (for example a date range on a large transactions table); otherwise the user is asked to add one |
+| Row access by user attribute | Every query on the table adds `column = <the user's token attribute>`, bound as a parameter. Users without the attribute are refused; listed roles see all rows |
+| Value checks | Highlight cells in reports, e.g. `qty < 10` is critical. A check on a column also applies to its totals (`sum_qty`) |
+| Export | Shows or hides the widget's CSV, Excel and print buttons. Users still see the rows on screen, so this is a convenience switch, not a security control |
+
+Saving returns `problems` for rules that name a table or column the cached schema does not have.
+
+Report formats per role are chosen in **Access control**: table, summary, grouped, pivot and chart. Policies saved before this choice existed keep every format.
+
+**Document training** (`/api/workspaces/{id}/documents`): upload a glossary as text, Markdown, CSV/TSV or JSON (up to 200 KB). Terms are extracted by rules, not by a model: `Term: meaning` lines, `## Term` headings with a paragraph, Markdown tables, or CSV columns `term, meaning, table, column, synonyms`. Each term is linked to the table or column its meaning names (`invoices.balance`). When a question uses a term or a synonym, its table is offered to the planner first and its meaning is added to the prompt, so "total debtors by branch" finds the receivables table. `POST /api/workspaces/{id}/glossary/test` shows which terms a question would use.
 
 ## Identity and per-user API access
 

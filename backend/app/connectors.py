@@ -124,16 +124,19 @@ async def fetch_api(config: dict, credential: str | None, endpoint: dict | None 
     return []
 
 
-def fetch_mysql(config: dict, credential: str | None, sql: str, params: dict | None = None) -> list[dict]:
-    return fetch_readonly_sql(config, credential, sql, "mysql", params)
+def fetch_mysql(config: dict, credential: str | None, sql: str, params: dict | None = None,
+                timeout_seconds: int = 5) -> list[dict]:
+    return fetch_readonly_sql(config, credential, sql, "mysql", params, timeout_seconds)
 
 
-def fetch_sqlserver(config: dict, credential: str | None, sql: str, params: dict | None = None) -> list[dict]:
-    return fetch_readonly_sql(config, credential, sql, "sqlserver", params)
+def fetch_sqlserver(config: dict, credential: str | None, sql: str, params: dict | None = None,
+                    timeout_seconds: int = 5) -> list[dict]:
+    return fetch_readonly_sql(config, credential, sql, "sqlserver", params, timeout_seconds)
 
 
-def fetch_oracle(config: dict, credential: str | None, sql: str, params: dict | None = None) -> list[dict]:
-    return fetch_readonly_sql(config, credential, sql, "oracle", params)
+def fetch_oracle(config: dict, credential: str | None, sql: str, params: dict | None = None,
+                 timeout_seconds: int = 5) -> list[dict]:
+    return fetch_readonly_sql(config, credential, sql, "oracle", params, timeout_seconds)
 
 
 def _database_url_with_credential(config: dict, credential: str | None) -> str:
@@ -183,7 +186,7 @@ _GROUP_ITEM = (r"(?:[\[\"`]?[a-z_][a-z0-9_]*[\]\"`]?"
 
 
 def fetch_readonly_sql(config: dict, credential: str | None, sql: str, dialect: str,
-                       params: dict | None = None) -> list[dict]:
+                       params: dict | None = None, timeout_seconds: int = 5) -> list[dict]:
     allowed = config.get("tables", [])
     lower = sql.lower().strip()
     if not lower.startswith("select ") or ";" in lower or any(word in lower for word in (" insert ", " update ", " delete ", " drop ", " alter ", " union ", " join ", " outfile ", " load_file ", " sleep(", " benchmark(")):
@@ -219,8 +222,15 @@ def fetch_readonly_sql(config: dict, credential: str | None, sql: str, dialect: 
     engine = create_engine(url, pool_pre_ping=True, connect_args=connect_args)
     try:
         with engine.connect() as conn:
+            # Stop long queries on the database side (an admin rule sets the limit, 1 to 60 seconds).
+            seconds = max(1, min(int(timeout_seconds or 5), 60))
+            raw = conn.connection.dbapi_connection
             if dialect == "mysql":
-                conn.exec_driver_sql("SET SESSION MAX_EXECUTION_TIME=5000")
+                conn.exec_driver_sql(f"SET SESSION MAX_EXECUTION_TIME={seconds * 1000}")
+            elif dialect == "sqlserver" and hasattr(raw, "timeout"):
+                raw.timeout = seconds  # pyodbc: query timeout in seconds
+            elif dialect == "oracle" and hasattr(raw, "call_timeout"):
+                raw.call_timeout = seconds * 1000  # python-oracledb: round-trip timeout in milliseconds
             # Filter values from the planner are always bound parameters, never SQL text.
             result = conn.execute(text(sql), params or {}).mappings().fetchmany(200)
             return [dict(row) for row in result]
