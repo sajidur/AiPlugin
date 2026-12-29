@@ -326,6 +326,100 @@ def _plan_schema(offered: dict[int, dict[str, list[str]]], index: dict, api_ids:
     return alternatives[0] if len(alternatives) == 1 else {"anyOf": alternatives}
 
 
+# Words that _filter_values may offer as values but that never restrict rows ("orders that were placed").
+# Used by the completeness check and the strict planner, not by the classic planner.
+_FILLER = set("""am was were been being be will would should could can may might must shall did done doing had having
+still yet already now just also very really actually currently we us you your they them he she it its these those some
+such other another same own whose whom while during within without into onto out off up down back again made make makes
+taken took take went go going gone come came given gave placed put received sent used using need want kindly tell see
+look looking let like about around near through among across if then else because so but nor here there how why
+percentage percent share ratio named called titled listed shown having""".split())
+_RANK_NUMBER = re.compile(r"\b(?:top|first|last|latest|bottom|best|worst|recent|newest|oldest)\s+(\d{1,3})\b", re.I)
+# The operator of a value comes from the words just before (or after) it: "above 500" is > 500 while
+# "in 2025" in the same question stays = 2025.
+_BEFORE_VALUE = (
+    (re.compile(r"\b(?:since|at least|no less than|minimum of|from)\s+(?:the\s+)?$"), ">="),
+    (re.compile(r"\b(?:above|over|exceed(?:s|ing)?|more than|greater than|higher than|after|later than)\s+(?:the\s+)?$"), ">"),
+    (re.compile(r"\b(?:at most|up to|no more than|maximum of|until|till)\s+(?:the\s+)?$"), "<="),
+    (re.compile(r"\b(?:below|under|less than|lower than|fewer than|before|earlier than)\s+(?:the\s+)?$"), "<"),
+    (re.compile(r"\b(?:not|except|excluding|other than|apart from)\s+(?:[a-z]+\s+)?$"), "!="),
+)
+_AFTER_VALUE = ((re.compile(r"^\s*(?:or more|or above|or higher|and above|plus)\b"), ">="),
+                (re.compile(r"^\s*(?:or less|or fewer|or below|or lower|and below)\b"), "<="))
+_CLASSIC_FILTER_LINE = ('"filters" restrict rows to values written in the question; use [] when the question '
+                        'names no specific value.')
+_STRICT_FILTER_LINE = '"filters" restrict rows to the values written in the question: give each value the column it belongs to.'
+
+
+def condition_values(question: str, values: list[str]) -> list[str]:
+    """The recognized values that are conditions: no filler words, no "top 5" counts."""
+    ranks = {m.group(1) for m in _RANK_NUMBER.finditer(question)}
+    return [v for v in values if v.lower() not in _FILLER and v not in ranks]
+
+
+def _glossary_words(glossary: list[dict]) -> set[str]:
+    """Words of the glossary phrases the question used ("AR", "net sales"): they name things, not values."""
+    return {word for term in glossary for word in re.findall(r"[^\W_]+", str(term.get("matched") or term["term"]).lower())}
+
+
+def recognized_values(question: str, sources: list[dict], preferred: set | None = None, context: str = "",
+                      glossary: list[dict] | None = None) -> list[str]:
+    """The condition values the planner would see for this question (used to check a reused plan)."""
+    offered = _offered_tables(question, sources, preferred or set(), context)
+    named = _glossary_words(glossary or [])
+    values = [v for v in _filter_values(question, offered) if v.lower() not in named] if offered else []
+    return condition_values(question, values)
+
+
+def _fitting_columns(value: str, columns: list[str], types: dict[str, str]) -> list[str]:
+    kinds = {c: _kind_of(types.get(c, "")) for c in columns}
+    if _date_span(value):
+        wanted = [c for c in columns if kinds[c] == "date"] or [c for c in columns if kinds[c] == "number"]
+    elif re.fullmatch(r"\d[\d.,]*", value):
+        wanted = [c for c in columns if kinds[c] == "number" and not _is_id(c)]
+    else:
+        wanted = [c for c in columns if kinds[c] == "text"]
+    return wanted or columns
+
+
+def _value_operators(question: str, value: str) -> list[str]:
+    """Operators allowed for one value, from the words around its first mention in the question."""
+    lowered = question.lower()
+    found = re.search(r"(?<![\w-])" + re.escape(value.lower()) + r"(?![\w-])", lowered)
+    if found:
+        before, after = lowered[max(0, found.start() - 40):found.start()], lowered[found.end():found.end() + 20]
+        for pattern, op in _BEFORE_VALUE:
+            if pattern.search(before):
+                # "from" only marks a range start for dates and numbers ("orders from Acme" is a name)
+                if pattern is _BEFORE_VALUE[0][0] and before.rstrip().endswith("from") and not (
+                        _date_span(value) or re.fullmatch(r"\d[\d.,]*", value)):
+                    continue
+                return [op]
+        for pattern, op in _AFTER_VALUE:
+            if pattern.search(after):
+                return [op]
+    return ["="] if _date_span(value) else ["=", "contains"]
+
+
+def _strict_schema(schema: dict, index: dict, filter_values: list[str], question: str) -> dict:
+    """Completeness constraint: every recognized value gets its own required filter slot, limited to
+    columns of a fitting type and to the operator the words next to that value imply."""
+    if not filter_values:
+        return schema
+    for option in schema.get("anyOf", [schema]):
+        properties = option.get("properties", {})
+        if "filters" not in properties:
+            continue
+        table, columns = properties["table"]["const"], properties["columns"]["items"]["enum"]
+        types = index[properties["source_id"]["const"]][table]
+        slots = [{"type": "object", "additionalProperties": False, "required": ["column", "op", "value"], "properties": {
+                  "column": {"enum": _fitting_columns(value, columns, types)},
+                  "op": {"enum": _value_operators(question, value)},
+                  "value": {"const": value}}} for value in filter_values[:_MAX_FILTERS]]
+        properties["filters"] = {"type": "array", "prefixItems": slots, "minItems": len(slots), "maxItems": len(slots)}
+    return schema
+
+
 def normalize_plan(plan: dict) -> dict:
     """The stored/learned form of a SQL plan, in the same key order the model writes."""
     filters = [{"column": f.get("column"), "op": f.get("op"), "value": f.get("value")}
@@ -353,9 +447,11 @@ def _date_span(value: str) -> tuple[datetime, datetime] | None:
     return None
 
 
-def _where(filters: list[dict], columns: dict[str, str], quote) -> tuple[str, dict, list[str]]:
+def _where(filters: list[dict], columns: dict[str, str], quote, applied: list | None = None) -> tuple[str, dict, list[str]]:
     """WHERE clause with bound values. Several "=" / "contains" values on one column are OR-ed
-    ("compare A vs B" filters supplier = A or supplier = B); everything else is AND-ed."""
+    ("compare A vs B" filters supplier = A or supplier = B); everything else is AND-ed.
+    Filters that do not fit the column (a word on a number column, a bad date) are skipped; the ones
+    used are appended to `applied` so callers can tell the user what was not applied."""
     either: dict[str, list[tuple[str, str]]] = {}
     both: list[tuple[str, str]] = []
     params: dict = {}
@@ -397,6 +493,8 @@ def _where(filters: list[dict], columns: dict[str, str], quote) -> tuple[str, di
         else:
             continue
         word = {"contains": "contains", "!=": "is not"}.get(op, op)
+        if applied is not None:
+            applied.append({"column": column, "op": op, "value": value})
         entry = (clause, f"{humanize(column).lower()} {word} {value}")
         (either.setdefault(column, []) if op in ("=", "contains") else both).append(entry)
     parts, described = [], []
@@ -412,8 +510,10 @@ def _where(filters: list[dict], columns: dict[str, str], quote) -> tuple[str, di
     return (" WHERE " + " AND ".join(parts)) if parts else "", params, described
 
 
-def compile_plan(plan: dict, sources: list[dict]) -> dict | None:
-    """Validate a structured plan against the live schema and build dialect SQL; None if it no longer fits."""
+def compile_plan(plan: dict, sources: list[dict], scopes: list[tuple[str, object]] | None = None) -> dict | None:
+    """Validate a structured plan against the live schema and build dialect SQL; None if it no longer fits.
+    `scopes` are (column, value) conditions an admin rule imposes on every query of this table; they are
+    always AND-ed, bound as parameters, and the plan is refused if the table lacks the column."""
     index = _schema_index(sources)
     source = next((s for s in sources if s.get("id") == plan.get("source_id") and s.get("kind") in SQL_KINDS), None)
     columns = index.get(plan.get("source_id"), {}).get(plan.get("table"))
@@ -431,7 +531,24 @@ def compile_plan(plan: dict, sources: list[dict]) -> dict | None:
     total = plan["total"] if plan["total"] in _TOTALS else ""
     order = plan["order_by"] if plan["order_by"] in columns else ""
     descending = plan["descending"]
-    where, params, filter_text = _where(plan["filters"], columns, quote)
+    applied: list[dict] = []
+    where, params, filter_text = _where(plan["filters"], columns, quote, applied)
+    if scopes:
+        by_lower = {c.lower(): c for c in columns}
+        clauses = []
+        for index, (column, value) in enumerate(scopes):
+            real = by_lower.get(str(column).lower())
+            if not real:
+                return None
+            if _kind_of(columns[real]) == "number":
+                try:
+                    number = float(str(value).replace(",", ""))
+                except ValueError:
+                    return None
+                value = int(number) if number.is_integer() else number
+            params[f"s{index}"] = value if isinstance(value, (int, float)) else str(value)
+            clauses.append(f"{quote(real)} = :s{index}")
+        where = " WHERE " + (f"({where[7:]}) AND " if where else "") + " AND ".join(clauses)
     select, fields, group_sql, order_sql, chart = [], [], "", "", None
     limit = _ROW_LIMIT
 
@@ -513,7 +630,7 @@ def compile_plan(plan: dict, sources: list[dict]) -> dict | None:
     if filter_text:
         summary += " where " + " and ".join(filter_text)
     return {"source_id": source["id"], "query": sql, "params": params, "explanation": summary + ".",
-            "plan": plan, "fields": fields, "chart": chart}
+            "plan": plan, "fields": fields, "chart": chart, "applied_filters": applied}
 
 
 def _build_prompt(question: str, offered: dict, apis: list[dict], filter_values: list[str], examples: list[dict],
@@ -551,23 +668,64 @@ def _build_prompt(question: str, offered: dict, apis: list[dict], filter_values:
     return "\n".join(lines)
 
 
-async def plan(question: str, sources: list[dict], examples: list[dict] | None = None, context: str = "") -> dict:
+def _glossary_lines(glossary: list[dict]) -> list[str]:
+    lines, budget = [], 600
+    for term in glossary:
+        target = ".".join(part for part in (term.get("table"), term.get("column")) if part)
+        line = f"- {term['term']}: {term['meaning'][:160]}" + (f" (see {target})" if target else "")
+        if budget - len(line) < 0:
+            break
+        budget -= len(line)
+        lines.append(line)
+    return ["Business terms used in the question:", *lines] if lines else []
+
+
+def _glossary_tables(glossary: list[dict], sources: list[dict]) -> set[tuple[int, str]]:
+    index, tables = _schema_index(sources), set()
+    for term in glossary:
+        for source_id, names in index.items():
+            if term.get("table") in names and term.get("source_id") in (None, source_id):
+                tables.add((source_id, term["table"]))
+    return set(sorted(tables)[:2])
+
+
+async def plan(question: str, sources: list[dict], examples: list[dict] | None = None, context: str = "", *,
+               strict: bool = False, glossary: list[dict] | None = None) -> dict:
     """Ask local Ollama for a structured plan and compile it; returns a diagnostic dict on failure.
-    `context` describes the host page the question came from (title and path)."""
+    `context` describes the host page the question came from (title and path).
+    `strict`: every condition value written in the question must be placed in a filter (completeness).
+    `glossary`: business terms (from uploaded documents) the question uses; their tables are offered
+    first and their meanings are given to the model."""
     examples = [e for e in examples or [] if isinstance(e.get("plan"), dict)]
+    glossary = glossary or []
     preferred = {(e["plan"].get("source_id"), e["plan"].get("table")) for e in examples}
-    offered = _offered_tables(question, sources, preferred, context)
+    preferred |= _glossary_tables(glossary, sources)
+    hint = " ".join(" ".join(filter(None, (t["term"], t.get("table"), t.get("column")))) for t in glossary)
+    offered = _offered_tables(f"{question} {hint}".strip(), sources, preferred, context)
     # Examples can only point at tables the model is allowed to answer with.
     examples = [e for e in examples if e["plan"].get("table") in offered.get(e["plan"].get("source_id"), {})]
     apis = [s for s in sources if s.get("kind") == "api"]
     filter_values = _filter_values(question, offered) if offered else []
+    if glossary:
+        named = _glossary_words(glossary)
+        filter_values = [v for v in filter_values if v.lower() not in named]
+    if strict:
+        filter_values = condition_values(question, filter_values)
     if not offered and not apis:
         return _failure(sources, "no tables with readable columns are available to the planner")
     intent = _intent(question)
     index = _schema_index(sources)
     schema = _plan_schema(offered, index, [api["id"] for api in apis], filter_values, intent)
+    if strict:
+        schema = _strict_schema(schema, index, filter_values, question)
     has_split = "split_by" in json.dumps(schema)
     prompt = _build_prompt(question, offered, apis, filter_values, examples, intent, has_split)
+    if strict:
+        prompt = prompt.replace(_CLASSIC_FILTER_LINE, _STRICT_FILTER_LINE)
+    extra = _glossary_lines(glossary)
+    if extra:  # just before the catalog, after the fixed instructions (keeps Ollama's prompt cache useful)
+        head, marker, tail = prompt.rpartition("\nSources: ")
+        prompt = "\n".join([head, *extra]) + marker + tail if marker else prompt + "\n" + "\n".join(extra)
     timeout = settings.ollama_timeout_seconds
     try:
         # Ollama runs on this machine; do not route localhost requests through inherited proxies.
@@ -593,6 +751,7 @@ async def plan(question: str, sources: list[dict], examples: list[dict] | None =
         compiled = compile_plan(result, sources)
         if not compiled:
             raise PlannerError("the model's plan does not match the source schema")
+        compiled["recognized_values"] = condition_values(question, filter_values)
         return compiled
     except httpx.ReadTimeout:
         error = (f"Ollama did not answer within {timeout:g}s. On a CPU-only machine use a smaller model "

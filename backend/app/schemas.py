@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, HttpUrl
 
 
@@ -89,13 +89,22 @@ class SearchResponse(BaseModel):
     row_count: int = 0
     # Pass back to /api/search/{search_id}/feedback; null when learning is disabled.
     search_id: int | None = None
-    planner: Literal["model", "reused", "navigation"] = "model"
+    planner: Literal["model", "reused", "navigation", "validation"] = "model"
     # "results": rows to show; "navigate": open navigation.url in the host app;
     # "message": nothing to run (e.g. no page matched), see answer and suggestions.
     action: Literal["results", "navigate", "message"] = "results"
     navigation: dict[str, str] | None = None
     suggestions: list[dict[str, str]] = Field(default_factory=list)
     duration_ms: int = 0
+    # Validation results: conditions the planner could not apply, rows cut by the row limit, and so on.
+    warnings: list[str] = Field(default_factory=list)
+    # Report formats this user's policy allows (table, summary, grouped, pivot, chart) and whether to export.
+    views: list[str] = Field(default_factory=list)
+    export: bool = True
+    # Admin value checks the widget highlights in the results, e.g. stock below 10 is "critical".
+    checks: list[dict[str, Any]] = Field(default_factory=list)
+    # Business terms from uploaded documents that helped interpret the question.
+    terms: list[dict[str, str]] = Field(default_factory=list)
 
 
 class FeedbackRequest(BaseModel):
@@ -119,3 +128,56 @@ class TelemetryEvent(BaseModel):
 class TelemetryBatch(BaseModel):
     workspace_id: str
     events: list[TelemetryEvent] = Field(max_length=50)
+
+
+_IDENT = r"^[A-Za-z_][A-Za-z0-9_]*$"
+Ident = Annotated[str, Field(min_length=1, max_length=128, pattern=_IDENT)]
+ShortText = Annotated[str, Field(min_length=1, max_length=60)]
+
+
+class RequiredFilter(BaseModel):
+    table: Ident
+    column: Ident
+    message: str = Field(default="", max_length=200)
+
+
+class RowScope(BaseModel):
+    """Rows of `table` are limited to `column` = the user's token attribute `attribute`."""
+    table: Ident
+    column: Ident
+    attribute: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")
+    exempt_roles: list[ShortText] = Field(default_factory=list, max_length=20)
+
+
+class ValueCheck(BaseModel):
+    column: Ident
+    op: Literal[">", ">=", "<", "<=", "=", "!=", "empty"]
+    value: str = Field(default="", max_length=60)
+    level: Literal["good", "warning", "critical"] = "warning"
+    label: str = Field(default="", max_length=80)
+
+
+class WorkspaceRulesBody(BaseModel):
+    # off: no check; warn: tell the user which conditions were not applied; strict: the planner must place
+    # every value written in the question; block: strict, and refuse to answer when a value is still unused.
+    completeness: Literal["off", "warn", "strict", "block"] = "warn"
+    max_rows: int = Field(default=200, ge=1, le=200)
+    query_timeout_seconds: int = Field(default=10, ge=1, le=60)
+    min_question_words: int = Field(default=1, ge=1, le=10)
+    blocked_terms: list[ShortText] = Field(default_factory=list, max_length=100)
+    hidden_columns: list[Annotated[str, Field(min_length=1, max_length=257,
+                                              pattern=r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")]] = Field(
+        default_factory=list, max_length=200)
+    required_filters: list[RequiredFilter] = Field(default_factory=list, max_length=50)
+    row_scopes: list[RowScope] = Field(default_factory=list, max_length=50)
+    value_checks: list[ValueCheck] = Field(default_factory=list, max_length=50)
+    allow_export: bool = True
+
+
+class DocumentCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1, max_length=200_000)
+
+
+class GlossaryTest(BaseModel):
+    question: str = Field(min_length=1, max_length=1500)
