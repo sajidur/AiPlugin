@@ -11,16 +11,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from . import knowledge, models, rules as rules_mod
+from . import actions as actions_mod, knowledge, models, rules as rules_mod
 from .ai import compile_plan, humanize, plan, recognized_values
 from .learning import recall, record
 from .navigation import clean_path, current_path, match_pages, navigation_target, page_link, remember_pages
 from .config import settings
-from .connectors import discover_api, discover_database_schema, fetch_api, fetch_mysql, fetch_oracle, fetch_sqlserver, normalize_api_base
+from .connectors import (call_api, discover_api, discover_database_schema, fetch_api, fetch_mysql, fetch_oracle,
+                         fetch_sqlserver, normalize_api_base)
 from .db import Base, engine, get_db
-from .schemas import (DiscoveryRequest, DocumentCreate, EndpointSelection, FeedbackRequest, GlossaryTest, PageCreate,
-                      PageUpdate, PolicyCreate, SearchRequest, SearchResponse, SourceCreate, TelemetryBatch, TokenRequest,
-                      WorkspaceCreate, WorkspaceRulesBody)
+from .schemas import (ActionUpdate, DiscoveryRequest, DocumentCreate, EndpointSelection, FeedbackRequest, GlossaryTest,
+                      ObservationBatch, PageCreate, PageUpdate, PolicyCreate, SearchOutcome, SearchRequest, SearchResponse,
+                      SourceCreate, TelemetryBatch, TokenRequest, WorkspaceCreate, WorkspaceRulesBody)
 from .security import get_identity, issue_token
 
 models.Base.metadata.create_all(bind=engine)
@@ -396,17 +397,20 @@ async def search(body: SearchRequest, request: Request, db: Session = Depends(ge
     if blocked:
         return refuse(f"Questions about “{blocked}” are not allowed here: your administrator has restricted this topic.",
                       f"blocked term: {blocked}")
-    if rules_mod.too_short(body.question, rules):
+    if rules_mod.too_short(body.question, rules) and body.action_id is None:
         return refuse("Please describe what you want to see in a few more words, for example "
                       "“sales by month in 2025”.", "question too short")
 
+    policies, allowed_ids = _user_policies(db, workspace.id, identity)
+    claims = identity.get("attributes", {})
+    # A report the host app runs, learned from real use, answers instantly with the same call.
+    learned_answer = await _answer_with_action(db, workspace, body, identity, rules, policies, allowed_ids,
+                                               page_path, elapsed)
+    if learned_answer:
+        return learned_answer
+
     sources = db.scalars(select(models.DataSource).where(models.DataSource.workspace_id == workspace.id,
                                                           models.DataSource.enabled.is_(True))).all()
-    policies = db.scalars(select(models.Policy).where(models.Policy.workspace_id == workspace.id,
-                                                       models.Policy.role.in_(roles or ["__none__"]))).all()
-    claims = identity.get("attributes", {})
-    policies = [p for p in policies if all(claims.get(key) == value for key, value in (p.user_attribute_rules or {}).items())]
-    allowed_ids = set().union(*(set(p.allowed_source_ids or []) for p in policies)) if policies else set()
     sources = [s for s in sources if s.id in allowed_ids]
     if not sources:
         raise HTTPException(403, "No data sources are permitted for this user")
@@ -513,6 +517,109 @@ async def search(body: SearchRequest, request: Request, db: Session = Depends(ge
                           terms=[{"term": t["term"], "meaning": t["meaning"][:200]} for t in terms])
 
 
+def _user_policies(db: Session, workspace_id: int, identity: dict) -> tuple[list, set[int]]:
+    """The user's policies (by role, narrowed by attribute rules) and the source ids they grant."""
+    roles = identity.get("roles", [])
+    policies = db.scalars(select(models.Policy).where(models.Policy.workspace_id == workspace_id,
+                                                       models.Policy.role.in_(roles or ["__none__"]))).all()
+    claims = identity.get("attributes", {})
+    policies = [p for p in policies if all(claims.get(key) == value for key, value in (p.user_attribute_rules or {}).items())]
+    return policies, (set().union(*(set(p.allowed_source_ids or []) for p in policies)) if policies else set())
+
+
+def _action_usable(action: models.ReportAction, roles: list[str], allowed_ids: set[int]) -> bool:
+    """Roles the admin allowed (empty: everyone); a server-mode report also needs its API source granted,
+    because the backend calls it with the source's own credential."""
+    wanted = set(actions_mod.effective_config(action).get("roles") or [])
+    if wanted and not wanted & set(roles):
+        return False
+    return action.mode != "server" or action.source_id in allowed_ids
+
+
+async def _answer_with_action(db: Session, workspace: models.Workspace, body: SearchRequest, identity: dict,
+                              rules: dict, policies: list, allowed_ids: set[int], page_path: str | None,
+                              elapsed) -> SearchResponse | None:
+    """Answer with a learned report when the question names one (or the options bar runs one again)."""
+    roles = identity.get("roles", [])
+    approved = db.scalars(select(models.ReportAction).where(models.ReportAction.workspace_id == workspace.id,
+                                                            models.ReportAction.status == "approved")).all()
+    usable = [a for a in approved if _action_usable(a, roles, allowed_ids)]
+    if body.action_id is not None:
+        action = next((a for a in usable if a.id == body.action_id), None)
+        if not action:
+            raise HTTPException(404, "This report is not available to you.")
+    else:
+        if not usable:
+            return None
+        terms = knowledge.match_terms(body.question, _workspace_terms(db, workspace.id))
+        action, _score = actions_mod.match(body.question, usable, terms)
+        if not action:
+            return None
+    config = actions_mod.effective_config(action)
+    name = action.name or "Report"
+    server = action.mode == "server"
+
+    def log(status: str, error: str | None = None, row_count: int | None = None, arguments: dict | None = None):
+        return record(db, workspace.id, identity["sub"], body.question, source_id=action.source_id if server else None,
+                      plan={"action_id": action.id, "action": name, "arguments": arguments or {}}, sql=None,
+                      status=status, error=error, row_count=row_count, duration_ms=elapsed(), planner="action",
+                      page_path=page_path)
+
+    def ask_for_options(answer: str, entered: dict | None = None) -> SearchResponse:
+        form = actions_mod.options_form(config, {})
+        for item in form:
+            item["value"] = (entered or {}).get(item["name"], item["value"])
+        log("blocked", answer[:240])
+        return SearchResponse(answer=answer, action="message", planner="action", duration_ms=elapsed(),
+                              report={"action_id": action.id, "name": name, "options": form, "used": []})
+
+    try:
+        filled = actions_mod.fill(config, body.question, body.arguments)
+        if filled["missing"]:
+            entered = {**(body.arguments or {}), **{item["name"]: item["value"] for item in filled["used"]}}
+            return ask_for_options(f"To run {name}, choose {', '.join(filled['missing'])} below, then press Run.",
+                                   entered)
+        call = actions_mod.build_call(action, config, filled["values"])
+    except actions_mod.OptionError as exc:
+        return ask_for_options(str(exc), body.arguments)
+
+    arguments = {item["name"]: item["value"] for item in filled["used"]}
+    report = {"action_id": action.id, "name": name, "used": filled["used"],
+              "options": actions_mod.options_form(config, filled["values"])}
+    hidden = set(call["hidden"]) | {f["key"] for f in config.get("fields") or [] if rules_mod.is_hidden(None, f["key"], rules)}
+    call["hidden"] = sorted(hidden)
+    call["max_rows"] = rules["max_rows"]
+    fields = [{"key": f["key"], "label": f.get("label") or humanize(f["key"]), "type": f.get("type", "text"),
+               "group": f.get("group", "")}
+              for f in config.get("fields") or [] if f.get("show", True) and f["key"] not in hidden]
+    answer = actions_mod.describe(name, config, filled["used"])
+    common = dict(answer=answer, columns=[f["key"] for f in fields], fields=fields, planner="action", report=report,
+                  views=rules_mod.allowed_views(policies), export=rules["allow_export"],
+                  checks=_value_checks(rules, fields))
+    if not server:  # the widget makes the call with the user's own session; the host app checks access
+        return SearchResponse(**common, action="call", call=call, sources=[name], duration_ms=elapsed(),
+                              search_id=log("sent", arguments=arguments))
+    source = db.get(models.DataSource, action.source_id)
+    if not source or source.workspace_id != workspace.id or source.kind != "api" or not source.enabled:
+        log("error", "API source missing", arguments=arguments)
+        raise HTTPException(422, "The API source for this report is not available. Ask your administrator to check it.")
+    try:
+        payload = await call_api(source.config, decrypt_credential(source.secret_ciphertext), call,
+                                 {"user_id": identity.get("sub"), "roles": roles, "attributes": identity.get("attributes", {}),
+                                  "upstream_token": (identity.get("api_tokens") or {}).get(str(source.id))},
+                                 rules["query_timeout_seconds"])
+    except Exception as exc:
+        log("error", str(exc)[:240], arguments=arguments)
+        raise HTTPException(400, f"The report call failed: {str(exc)[:240]}") from exc
+    rows = [{k: v for k, v in row.items() if k not in hidden} for row in actions_mod.rows_at(payload, call["rows_path"])]
+    warnings = []
+    if len(rows) > rules["max_rows"]:
+        rows = rows[:rules["max_rows"]]
+        warnings.append(f"Showing the first {rules['max_rows']} rows, the most your administrator allows.")
+    return SearchResponse(**common, action="results", rows=rows, row_count=len(rows), sources=[source.name],
+                          warnings=warnings, duration_ms=elapsed(), search_id=log("ok", row_count=len(rows), arguments=arguments))
+
+
 def _value_checks(rules: dict, fields: list[dict]) -> list[dict]:
     """The admin's value checks, each tied to the result column it applies to (totals included:
     a check on amount also applies to "sum_amount")."""
@@ -568,6 +675,24 @@ def search_feedback(search_id: int, body: FeedbackRequest, request: Request, db:
     return {"search_id": entry.id, "feedback": entry.feedback}
 
 
+@app.post("/api/search/{search_id}/outcome")
+def search_outcome(search_id: int, body: SearchOutcome, request: Request, db: Session = Depends(get_db)):
+    """The widget reports how a learned report it ran in the browser went (row count or error)."""
+    identity = get_identity(request)
+    if identity.get("workspace") != body.workspace_id:
+        raise HTTPException(403, "Token workspace mismatch")
+    workspace = workspace_or_404(db, body.workspace_id)
+    entry = db.get(models.SearchLog, search_id)
+    if (not entry or entry.workspace_id != workspace.id or entry.actor_id != identity.get("sub")
+            or entry.planner != "action" or entry.status != "sent"):
+        raise HTTPException(404, "Search not found")
+    entry.status = "ok" if body.ok else "error"
+    entry.row_count = body.row_count if body.ok else None
+    entry.error = None if body.ok else (body.error or "the host app refused the call")[:500]
+    db.commit()
+    return {"search_id": entry.id, "status": entry.status}
+
+
 def _require_admin(request: Request, public_id: str) -> None:
     identity = get_identity(request)
     if identity.get("workspace") != public_id or "admin" not in (identity.get("roles") or []):
@@ -606,10 +731,14 @@ def training_data(public_id: str, request: Request, db: Session = Depends(get_db
     _require_admin(request, public_id)
     workspace = workspace_or_404(db, public_id)
     entries = db.scalars(select(models.SearchLog).where(models.SearchLog.workspace_id == workspace.id,
-                                                        models.SearchLog.status == "ok")
+                                                        models.SearchLog.status.in_(["ok", "sent"]))
                          .order_by(models.SearchLog.id)).all()
     lines = [json.dumps({"question": e.question, "plan": e.plan, "sql": e.sql_text, "helpful": e.feedback == 1})
              for e in entries if isinstance(e.plan, dict) and e.plan.get("table") and e.feedback != -1]
+    # Questions answered by a learned report: question -> report and the options it ran with.
+    lines += [json.dumps({"question": e.question, "report": e.plan.get("action"), "action_id": e.plan.get("action_id"),
+                          "arguments": e.plan.get("arguments") or {}, "helpful": e.feedback == 1})
+              for e in entries if isinstance(e.plan, dict) and e.plan.get("action_id") and e.feedback != -1]
     return PlainTextResponse("".join(line + "\n" for line in lines), media_type="application/x-ndjson",
                              headers={"Content-Disposition": 'attachment; filename="querypilot-training.jsonl"'})
 
@@ -789,3 +918,121 @@ def test_glossary(public_id: str, body: GlossaryTest, request: Request, db: Sess
     matched = knowledge.relink(knowledge.match_terms(body.question, _workspace_terms(db, workspace.id)),
                                _cached_metadata(db, workspace.id))
     return {"terms": matched}
+
+
+# Learned reports --------------------------------------------------------------------------------
+
+@app.post("/api/actions/observe")
+def observe_actions(body: ObservationBatch, request: Request, db: Session = Depends(get_db)):
+    """Report calls the host app made while a signed-in user worked (widget with data-learn="true").
+    Each is merged into a learned report that an admin must approve before the assistant uses it."""
+    identity = get_identity(request)
+    if identity.get("workspace") != body.workspace_id:
+        raise HTTPException(403, "Token workspace mismatch")
+    workspace = workspace_or_404(db, body.workspace_id)
+    origin = request.headers.get("origin", "")
+    if origin and origin not in origins:
+        raise HTTPException(403, "Origin is not allowed")
+    if not rules_mod.load(db, workspace.id)["learn_from_use"]:
+        return {"accepted": 0, "learning": False}
+    accepted = 0
+    for observation in body.observations:
+        if actions_mod.acceptable(observation) and actions_mod.observe(db, workspace.id, observation,
+                                                                       identity.get("roles", [])):
+            accepted += 1
+            db.flush()
+    db.commit()
+    return {"accepted": accepted, "learning": True}
+
+
+def _action_item(action: models.ReportAction) -> dict:
+    return {"id": action.id, "name": action.name, "method": action.method, "route": action.route,
+            "origin": action.origin, "status": action.status, "mode": action.mode, "source_id": action.source_id,
+            "observations": action.observations,
+            "first_seen": action.first_seen.isoformat() if action.first_seen else None,
+            "last_seen": action.last_seen.isoformat() if action.last_seen else None,
+            "config": actions_mod.effective_config(action), "suggested": actions_mod.suggest_config(action),
+            "learned": actions_mod.summary(action)}
+
+
+def _action_or_404(db: Session, workspace: models.Workspace, action_id: int) -> models.ReportAction:
+    action = db.get(models.ReportAction, action_id)
+    if not action or action.workspace_id != workspace.id:
+        raise HTTPException(404, "Learned report not found")
+    return action
+
+
+@app.get("/api/workspaces/{public_id}/actions")
+def list_actions(public_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    rows = db.scalars(select(models.ReportAction).where(models.ReportAction.workspace_id == workspace.id)
+                      .order_by(models.ReportAction.last_seen.desc(), models.ReportAction.id.desc())).all()
+    return {"learning": rules_mod.load(db, workspace.id)["learn_from_use"], "actions": [_action_item(a) for a in rows]}
+
+
+@app.put("/api/workspaces/{public_id}/actions/{action_id}")
+def update_action(public_id: str, action_id: int, body: ActionUpdate, request: Request, db: Session = Depends(get_db)):
+    """Approve, edit or ignore a learned report: its name, options, columns, roles and how it is called."""
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    action = _action_or_404(db, workspace, action_id)
+    if body.mode == "server":
+        source = db.get(models.DataSource, body.source_id) if body.source_id else None
+        if not source or source.workspace_id != workspace.id or source.kind != "api":
+            raise HTTPException(422, "Choose the API source the backend should call this report through.")
+    names = {p.name for p in body.params}
+    missing_path = [n for n in re.findall(r"\{([^}]+)\}", action.route) if n not in names]
+    if missing_path:
+        raise HTTPException(422, f"Keep the address option {missing_path[0]}: the report's address needs it.")
+    for param in body.params:
+        if param.type == "enum" and not param.choices and not param.fixed:
+            raise HTTPException(422, f"{param.label or param.name}: a list option needs at least one choice.")
+        if param.type in ("date", "month") and param.default and not (
+                actions_mod.resolve_rule(param.default, date.today()) or
+                actions_mod.parse_value(param.default, param.format or "YYYY-MM-DD")):
+            raise HTTPException(422, f"{param.label or param.name}: the default must be a date or a rule such as "
+                                     "today, start_of_month or days:-30.")
+    action.status, action.name, action.mode = body.status, body.name.strip(), body.mode
+    action.source_id = body.source_id if body.mode == "server" else None
+    action.config = {"params": [p.model_dump() for p in body.params], "fields": [f.model_dump() for f in body.fields],
+                     "rows_path": body.rows_path, "roles": body.roles, "keywords": body.keywords,
+                     "description": body.description}
+    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=get_identity(request)["sub"], action="report.update",
+                             detail={"id": action.id, "status": action.status, "mode": action.mode}))
+    db.commit()
+    return _action_item(action)
+
+
+@app.delete("/api/workspaces/{public_id}/actions/{action_id}")
+def delete_action(public_id: str, action_id: int, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    action = _action_or_404(db, workspace, action_id)
+    db.delete(action)
+    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=get_identity(request)["sub"], action="report.delete",
+                             detail={"id": action_id, "name": action.name[:120]}))
+    db.commit()
+    return {"deleted": action_id}
+
+
+@app.post("/api/workspaces/{public_id}/actions/test")
+def test_actions(public_id: str, body: GlossaryTest, request: Request, db: Session = Depends(get_db)):
+    """Which learned report a question would run (approved or still waiting), and with which options."""
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    candidates = db.scalars(select(models.ReportAction).where(models.ReportAction.workspace_id == workspace.id,
+                                                              models.ReportAction.status != "ignored")).all()
+    terms = knowledge.match_terms(body.question, _workspace_terms(db, workspace.id))
+    action, score = actions_mod.match(body.question, candidates, terms)
+    if not action:
+        return {"action": None}
+    config = actions_mod.effective_config(action)
+    try:
+        filled = actions_mod.fill(config, body.question)
+        call = None if filled["missing"] else actions_mod.build_call(action, config, filled["values"])
+    except actions_mod.OptionError as exc:
+        filled, call = {"used": [], "missing": [str(exc)]}, None
+    return {"action": {"id": action.id, "name": action.name, "status": action.status}, "score": score,
+            "used": filled["used"], "missing": filled["missing"],
+            "call": {k: call[k] for k in ("method", "path", "query", "body")} if call else None}

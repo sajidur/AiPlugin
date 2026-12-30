@@ -230,6 +230,84 @@ Report formats per role are chosen in **Access control**: table, summary, groupe
 
 **Document training** (`/api/workspaces/{id}/documents`): upload a glossary as text, Markdown, CSV/TSV or JSON (up to 200 KB). Terms are extracted by rules, not by a model: `Term: meaning` lines, `## Term` headings with a paragraph, Markdown tables, or CSV columns `term, meaning, table, column, synonyms`. Each term is linked to the table or column its meaning names (`invoices.balance`). When a question uses a term or a synonym, its table is offered to the planner first and its meaning is added to the prompt, so "total debtors by branch" finds the receivables table. `POST /api/workspaces/{id}/glossary/test` shows which terms a question would use.
 
+## 7. Learn reports from real use
+
+Your app already has report screens: a form with options (branch, dates, warehouse) and a call that returns rows for a table. With learning on, QueryPilot learns those reports while people use them. A question such as "sales summary for Dhaka last month" then runs **the same API call with the same options**, and shows the rows with **your app's own column labels and header rows**.
+
+**Turn it on** by adding `data-learn="true"` to the script tag:
+
+```html
+<script src="https://YOUR_AIPLUGIN_HOST/embed/v1.js"
+  data-api="https://YOUR_AIPLUGIN_HOST"
+  data-workspace="WORKSPACE_PUBLIC_ID"
+  data-token-url="/api/aiplugin/token"
+  data-learn="true"></script>
+```
+
+Reports served from another host can be learned too. List those HTTPS hosts in `data-learn-origins="reports.example.com"`. That API must allow credentialed CORS requests from your app, or the widget cannot run its reports later.
+
+**What the widget sends.** It watches `fetch` and XHR calls (GET or POST) to your own site. When a call's JSON response contains rows, the widget sends this to `POST /api/actions/observe`:
+
+- the route, with ids and dates in the path replaced by placeholders (`/api/orders/{id}`);
+- each option's name and value, and where it goes (query, form body, JSON body or path). It also sends the form control's label and type, and the choices of a list ("1 = Dhaka");
+- where the rows are in the response (`data.items`), and each column's key and type;
+- the table your page drew from the response: its header rows (with merged cells), the column labels and order, and the nearest heading as the report name;
+- the label of the button that was clicked, and the page's path and title.
+
+**What it never sends.**
+
+- Row values.
+- Cookies or Authorization headers.
+- Options whose name looks like a password, token, key, PIN or card number.
+- Anti-forgery token values. Only the token's name is kept; the current value is read from the page when the report runs.
+
+Sign-in, sign-out and token routes are never learned. Neither are POST routes whose name says they change data (save, delete, approve, submit, pay and so on). Calls the assistant makes itself are not learned again. Admins can turn learning off for the workspace on the dashboard, or with `learn_from_use: false` in the workspace rules.
+
+**Review and approve.** The assistant does not use a learned report until an admin approves it on the dashboard's **Learned reports** tab. There the admin can:
+
+- rename a report, add other words people use for it, and limit it to some roles;
+- correct each option: label, type, list choices, date format, range start or end, default, required, fixed;
+- correct each column: label, header group, type, shown or hidden.
+
+Suggested date defaults come from how people used the report: `today`, `start_of_month`, `end_of_last_month` and similar, or `days:-30`. **Try a question** shows which report a question would run, with which options and the exact call. These routes need an admin token:
+
+| Route | Use |
+|---|---|
+| `GET /api/workspaces/{id}/actions` | Learned reports, with their settings, the suggested settings and what was seen |
+| `PUT /api/workspaces/{id}/actions/{action_id}` | Approve (`status: "approved"`), ignore, or change settings |
+| `DELETE /api/workspaces/{id}/actions/{action_id}` | Forget a report |
+| `POST /api/workspaces/{id}/actions/test` | `{"question": "..."}` returns the matching report, its options and the call |
+
+**How a question is answered.** Before any SQL planning, the question is matched against approved reports by name, other words, page title, labels and glossary terms. No model call is made, so this takes milliseconds. Each option takes the first value it finds here:
+
+1. what the user chose in the options bar;
+2. the question ("Sylhet", "October 2025", "last month", "top 20");
+3. the default;
+4. the fixed value.
+
+If a required option still has no value, the user is asked for it and shown the report's options.
+
+A report runs in one of two ways:
+
+- **In the app, as the user** (the default). The response has `action: "call"` and a `call` object. The widget makes that call itself, with the user's own session cookie, the `X-Requested-With` header and the page's anti-forgery token. Your app checks access exactly as it does on its own screen. The widget then reports the result with `POST /api/search/{search_id}/outcome` and the body `{"workspace_id", "ok", "row_count", "error"}`. No rows are sent.
+- **From the server, through an API source.** The backend makes the call with that source's credential and returns the rows with `action: "results"`. Only roles whose policy grants that source can use the report.
+
+Search response fields for learned reports:
+
+- `planner` is `"action"`.
+- `call` holds `method`, `origin`, `path`, `query`, `body`, `body_kind` (`json` or `form`), `from_page` (options read from the page, such as the anti-forgery token), `headers`, `rows_path`, `hidden` (keys to drop) and `max_rows`.
+- `report` holds `action_id`, `name`, `used` (each option's value and where it came from) and `options`. The widget shows `options` as an options bar above the result.
+- `fields` give each column a `label` and a `group`, so the table shows your app's header rows.
+
+**Run it again with other options.** The options bar's **Run report** button searches again with `action_id` and `arguments`. Your own UI can do the same:
+
+```json
+{"workspace_id": "...", "question": "sales summary", "action_id": 3,
+ "arguments": {"branch": "2", "from": "2025-11-01", "to": "2025-11-30"}}
+```
+
+The training-data export (`training-data.jsonl`) includes these question, report and options lines.
+
 ## Identity and per-user API access
 
 The current integration passes verified user claims into QueryPilot policies. If the upstream API must see the actual user's identity, configure an OAuth/on-behalf-of flow in a future connector; do not reuse a shared admin token as if it were a user's token. The current bearer credential is a service credential. Keep it read-only and restrict it to approved endpoints.

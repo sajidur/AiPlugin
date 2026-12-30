@@ -129,3 +129,29 @@ class KnowledgeDocument(Base):
     terms: Mapped[list] = mapped_column(JSON, default=list)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class ReportAction(Base):
+    """A report the host app runs (the API call made when a user opens a report), learned from real use.
+    `learned` sums up what was observed: the options and their values, the shape of the response and the
+    host page's table layout (response values are never stored). `config` is how the assistant calls it
+    again once an admin approves it (status "approved"): options, columns, labels and who may use it.
+    mode "browser": the widget makes the call with the user's own session; "server": the backend makes
+    it through the API source `source_id` with that source's credential."""
+    __tablename__ = "report_actions"
+    __table_args__ = (UniqueConstraint("workspace_id", "signature", name="uq_report_actions_signature"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    signature: Mapped[str] = mapped_column(String(600), nullable=False)
+    method: Mapped[str] = mapped_column(String(8), nullable=False)
+    route: Mapped[str] = mapped_column(String(500), nullable=False)
+    origin: Mapped[str] = mapped_column(String(200), default="")
+    name: Mapped[str] = mapped_column(String(160), default="")
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | approved | ignored
+    mode: Mapped[str] = mapped_column(String(20), default="browser")  # browser | server
+    source_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    learned: Mapped[dict] = mapped_column(JSON, default=dict)
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    observations: Mapped[int] = mapped_column(Integer, default=0)
+    first_seen: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    last_seen: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

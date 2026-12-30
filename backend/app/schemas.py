@@ -60,6 +60,9 @@ class SearchRequest(BaseModel):
     workspace_id: str
     question: str = Field(min_length=2, max_length=1500)
     page: PageContext | None = None
+    # Run a learned report again with options the user changed in the widget's options bar.
+    action_id: int | None = None
+    arguments: dict[str, Annotated[str, Field(max_length=200)]] | None = Field(default=None, max_length=40)
 
 
 class PageCreate(BaseModel):
@@ -76,6 +79,8 @@ class ResultField(BaseModel):
     key: str
     label: str
     type: Literal["number", "date", "text"] = "text"
+    # Header group shown above the label (a learned report's multi-row header), "" for none.
+    group: str = ""
 
 
 class SearchResponse(BaseModel):
@@ -89,10 +94,11 @@ class SearchResponse(BaseModel):
     row_count: int = 0
     # Pass back to /api/search/{search_id}/feedback; null when learning is disabled.
     search_id: int | None = None
-    planner: Literal["model", "reused", "navigation", "validation"] = "model"
+    planner: Literal["model", "reused", "navigation", "validation", "action"] = "model"
     # "results": rows to show; "navigate": open navigation.url in the host app;
-    # "message": nothing to run (e.g. no page matched), see answer and suggestions.
-    action: Literal["results", "navigate", "message"] = "results"
+    # "message": nothing to run (e.g. no page matched), see answer and suggestions;
+    # "call": run `call` (a learned host-app report) in the browser with the user's own session.
+    action: Literal["results", "navigate", "message", "call"] = "results"
     navigation: dict[str, str] | None = None
     suggestions: list[dict[str, str]] = Field(default_factory=list)
     duration_ms: int = 0
@@ -105,6 +111,11 @@ class SearchResponse(BaseModel):
     checks: list[dict[str, Any]] = Field(default_factory=list)
     # Business terms from uploaded documents that helped interpret the question.
     terms: list[dict[str, str]] = Field(default_factory=list)
+    # A learned report: the host API call to make (method, path, query, body, rows_path, hidden columns).
+    call: dict[str, Any] | None = None
+    # The learned report that answered: {action_id, name, options: the options bar, used: values and where
+    # they came from (question, default, you)}.
+    report: dict[str, Any] | None = None
 
 
 class FeedbackRequest(BaseModel):
@@ -172,6 +183,113 @@ class WorkspaceRulesBody(BaseModel):
     row_scopes: list[RowScope] = Field(default_factory=list, max_length=50)
     value_checks: list[ValueCheck] = Field(default_factory=list, max_length=50)
     allow_export: bool = True
+    # Learn the host app's reports from real use (widget with data-learn="true"); each still needs approval.
+    learn_from_use: bool = True
+
+
+class ObservedParam(BaseModel):
+    """One option of an observed report call, and the form control on the host page it came from."""
+    name: str = Field(min_length=1, max_length=120)
+    location: Literal["query", "body", "path"] = "query"
+    value: str = Field(default="", max_length=200)
+    label: str = Field(default="", max_length=120)
+    control: Literal["", "select", "date", "number", "text", "checkbox", "radio"] = ""
+    choices: list[Annotated[list[Annotated[str, Field(max_length=120)]], Field(min_length=2, max_length=2)]] = Field(
+        default_factory=list, max_length=200)
+    # For JSON bodies: the value's JSON type, so it is sent back as a number or true/false, not as text.
+    json_type: Literal["", "string", "number", "boolean"] = ""
+
+
+class ObservedField(BaseModel):
+    key: str = Field(min_length=1, max_length=120)
+    type: Literal["number", "date", "text", "boolean"] = "text"
+
+
+class ObservedHeader(BaseModel):
+    text: str = Field(default="", max_length=120)
+    span: int = Field(default=1, ge=1, le=80)
+    rows: int = Field(default=1, ge=1, le=4)
+
+
+class ObservedLayout(BaseModel):
+    """The table the host page drew from the response: header rows (top first), and for each column in
+    display order the response key it shows (null if none matched), its label and its group header."""
+    title: str = Field(default="", max_length=160)
+    headers: list[list[ObservedHeader]] = Field(default_factory=list, max_length=4)
+    keys: list[Annotated[str, Field(max_length=120)] | None] = Field(default_factory=list, max_length=80)
+    labels: list[Annotated[str, Field(max_length=120)]] = Field(default_factory=list, max_length=80)
+    groups: list[Annotated[str, Field(max_length=120)]] = Field(default_factory=list, max_length=80)
+
+
+class Observation(BaseModel):
+    """A report call the host app made, summarized in the browser. No response values, no headers
+    except X-Requested-With, and no option whose name looks secret."""
+    method: Literal["GET", "POST"]
+    route: str = Field(min_length=1, max_length=500)
+    origin: str = Field(default="", max_length=200)
+    body_kind: Literal["", "json", "form"] = ""
+    headers: dict[str, Annotated[str, Field(max_length=40)]] = Field(default_factory=dict, max_length=3)
+    params: list[ObservedParam] = Field(default_factory=list, max_length=40)
+    rows_path: str = Field(default="", max_length=200)
+    row_count: int = Field(default=0, ge=0)
+    fields: list[ObservedField] = Field(default_factory=list, max_length=80)
+    layout: ObservedLayout | None = None
+    label: str = Field(default="", max_length=120)
+    page: str = Field(default="", max_length=300)
+    title: str = Field(default="", max_length=200)
+
+
+class ObservationBatch(BaseModel):
+    workspace_id: str
+    observations: list[Observation] = Field(min_length=1, max_length=20)
+
+
+_PARAM_NAME = r"^[A-Za-z0-9_.\[\]$@-]{1,120}$"
+
+
+class ActionParam(BaseModel):
+    name: str = Field(pattern=_PARAM_NAME)
+    location: Literal["query", "body", "path"] = "query"
+    label: str = Field(default="", max_length=120)
+    type: Literal["date", "month", "year", "number", "enum", "text", "boolean"] = "text"
+    format: str = Field(default="", max_length=40)
+    role: Literal["", "start", "end"] = ""
+    required: bool = False
+    fixed: bool = False
+    from_page: bool = False
+    default: str = Field(default="", max_length=200)
+    choices: list[Annotated[list[Annotated[str, Field(max_length=120)]], Field(min_length=2, max_length=2)]] = Field(
+        default_factory=list, max_length=200)
+    json_type: Literal["", "string", "number", "boolean"] = ""
+
+
+class ActionField(BaseModel):
+    key: str = Field(min_length=1, max_length=120)
+    label: str = Field(default="", max_length=120)
+    type: Literal["number", "date", "text"] = "text"
+    group: str = Field(default="", max_length=120)
+    show: bool = True
+
+
+class ActionUpdate(BaseModel):
+    status: Literal["pending", "approved", "ignored"]
+    name: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=1000)
+    mode: Literal["browser", "server"] = "browser"
+    source_id: int | None = None
+    roles: list[ShortText] = Field(default_factory=list, max_length=50)
+    keywords: list[ShortText] = Field(default_factory=list, max_length=30)
+    rows_path: str = Field(default="", max_length=200, pattern=r"^[A-Za-z0-9_$.-]*$")
+    params: list[ActionParam] = Field(default_factory=list, max_length=40)
+    fields: list[ActionField] = Field(default_factory=list, max_length=120)
+
+
+class SearchOutcome(BaseModel):
+    """What happened when the widget ran a learned report in the browser."""
+    workspace_id: str
+    ok: bool
+    row_count: int = Field(default=0, ge=0)
+    error: str = Field(default="", max_length=300)
 
 
 class DocumentCreate(BaseModel):

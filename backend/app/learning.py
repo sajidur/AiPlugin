@@ -74,7 +74,7 @@ def record(db: Session, workspace_id: int, actor_id: str, question: str, *, sour
         return None
     entry = models.SearchLog(workspace_id=workspace_id, actor_id=actor_id[:160], question=question,
                              question_key=question_key(question, page_path), source_id=source_id,
-                             plan=normalize_plan(plan) if plan else None, sql_text=sql, status=status,
+                             plan=(normalize_plan(plan) if plan.get("table") or "action_id" not in plan else plan) if plan else None, sql_text=sql, status=status,
                              error=(error or "")[:500] or None, row_count=row_count,
                              duration_ms=max(0, duration_ms), planner=planner)
     db.add(entry)
