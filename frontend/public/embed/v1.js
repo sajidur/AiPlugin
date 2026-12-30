@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  const VERSION = "1.5.0";
+  const VERSION = "1.6.0";
   const script = document.currentScript;
   if (!script) return;
   const api = script.dataset.api || "http://localhost:8002";
@@ -9,6 +9,11 @@
   const roles = (script.dataset.roles || "admin").split(",").map(value => value.trim()).filter(Boolean);
   const telemetryUrl = script.dataset.telemetryUrl || (api + "/api/telemetry/events");
   const sampleRate = Number(script.dataset.sampleRate || "1");
+  // data-learn="true": learn the app's reports from real use (see "learning the app's reports" below).
+  const learnReports = script.dataset.learn === "true";
+  // Other HTTPS API hosts whose report calls are learned and run again (default: this site only).
+  const learnOrigins = (script.dataset.learnOrigins || "").split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
+  let replayDepth = 0; // > 0 while the assistant itself runs a learned report, so it is not learned again
 
   // ---------- styles (class-prefixed so host CSS and ours do not collide) ----------
   if (!document.getElementById("aiplugin-styles")) {
@@ -102,7 +107,16 @@
       ".aiplugin-suggestions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}",
       ".aiplugin-chip{border:1px solid #cfe0d4;background:#f4f8f4;color:#267354;border-radius:999px;padding:5px 11px;cursor:pointer;font:inherit;font-size:12px}",
       ".aiplugin-chip:hover,.aiplugin-chip:focus-visible{background:#e6f0e8}",
-      ".aiplugin-chip-recent{color:#4d5a50;border-color:#dce5dd;background:#fff}"
+      ".aiplugin-chip-recent{color:#4d5a50;border-color:#dce5dd;background:#fff}",
+      ".aiplugin-options{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;padding:10px 12px;margin:0 0 10px;border:1px solid #e4ebe4;border-radius:10px;background:#f9fbf9;font-size:12px}",
+      ".aiplugin-options-title{flex-basis:100%;font-weight:600;color:#26342a;margin:0}",
+      ".aiplugin-option{display:flex;flex-direction:column;gap:3px;color:#4d5a50;margin:0}",
+      ".aiplugin-option input,.aiplugin-option select{font:inherit;font-size:12px;padding:5px 7px;border:1px solid #dce5dd;border-radius:6px;background:#fff;color:#26342a;min-width:120px;max-width:220px;height:auto;box-sizing:border-box}",
+      ".aiplugin-option input:focus,.aiplugin-option select:focus{outline:2px solid #26735455;border-color:#267354}",
+      ".aiplugin-option small{color:#6e786e;font-size:11px}",
+      ".aiplugin-run{padding:6px 14px;border:0;border-radius:6px;background:#267354;color:#fff;cursor:pointer;font:inherit;font-size:12px}",
+      ".aiplugin-run:focus-visible{outline:2px solid #26342a;outline-offset:2px}",
+      ".aiplugin-call-note{font-size:12px;color:#4d5a50;padding:8px 10px;border:1px dashed #dce5dd;border-radius:8px;word-break:break-all}"
     ].join("\n");
     document.head.appendChild(style);
   }
@@ -653,8 +667,18 @@
     return badge;
   }
 
-  /** Split labels that share a first word ("Total amount", "Total tax") into a two-level header. */
+  /** A learned report's own header groups (field.group, as the app's page drew them); otherwise split
+   * labels that share a first word ("Total amount", "Total tax") into a two-level header. */
   function headerGroups(fields) {
+    if (fields.some(f => f.group)) {
+      const explicit = [];
+      fields.forEach(function (field) {
+        const last = explicit[explicit.length - 1];
+        if (field.group && last && last.word === field.group) last.fields.push(field);
+        else explicit.push({ word: field.group || null, fields: [field], explicit: true });
+      });
+      return explicit;
+    }
     const first = f => { const words = String(f.label || f.key).split(/\s+/); return words.length > 1 ? words[0] : null; };
     const groups = [];
     fields.forEach(function (field) {
@@ -699,6 +723,12 @@
       root.append(note);
     });
     const feedbackRow = () => data.search_id && options.feedback !== false && options.onFeedback ? renderFeedback(data.search_id, options.onFeedback) : null;
+    if (!rows.length && data.action === "call" && data.call) {
+      const query = Object.keys(data.call.query || {}).map(key => key + "=" + data.call.query[key]).join("&");
+      root.append(el("div", "aiplugin-call-note", "This is a report learned from your app. The assistant runs it inside the app with the user's own sign-in: " +
+        data.call.method + " " + data.call.path + (query ? "?" + query : "")));
+      return root;
+    }
     if (!rows.length) {
       root.append(el("div", "aiplugin-empty", "No matching rows. Try a wider date range or fewer conditions."));
       const feedback = feedbackRow();
@@ -883,13 +913,13 @@
       if (groups) { // two header rows: shared first words on top, the rest of each label below
         const top = el("tr"), bottom = el("tr");
         groups.forEach(function (group) {
-          if (group.fields.length === 1) { top.append(sortableHeader(group.fields[0], 2)); return; }
+          if (!group.word || (group.fields.length === 1 && !group.explicit)) { top.append(sortableHeader(group.fields[0], 2)); return; }
           const th = el("th", "aiplugin-th-group", group.word);
           th.colSpan = group.fields.length;
           th.scope = "colgroup";
           top.append(th);
           group.fields.forEach(function (field) {
-            const rest = String(field.label || field.key).split(/\s+/).slice(1).join(" ");
+            const rest = group.explicit ? String(field.label || field.key) : String(field.label || field.key).split(/\s+/).slice(1).join(" ");
             const th2 = sortableHeader(Object.assign({}, field, { label: rest.charAt(0).toUpperCase() + rest.slice(1) }), 1);
             bottom.append(th2);
           });
@@ -1352,6 +1382,157 @@
     return authorizedFetch("/api/search/" + encodeURIComponent(searchId) + "/feedback", { workspace_id: workspace, helpful: !!helpful });
   }
 
+  /** Tell the API how a learned report run in the browser went (row count or error), for the admin's history. */
+  function sendOutcome(searchId, ok, rowCount, error) {
+    if (!searchId) return;
+    authorizedFetch("/api/search/" + encodeURIComponent(searchId) + "/outcome",
+      { workspace_id: workspace, ok: !!ok, row_count: rowCount || 0, error: String(error || "").slice(0, 300) }).catch(function () {});
+  }
+
+  // ---------- learned reports: the same call the app makes, with the user's own session ----------
+  const MS_DATE = /^\/Date\((-?\d+)([+-]\d{4})?\)\/$/;
+  function plainValue(value) { // legacy ASP.NET dates ("/Date(1700000000000)/") become ISO dates
+    if (typeof value === "string") {
+      const match = MS_DATE.exec(value);
+      if (match) { const iso = new Date(Number(match[1])).toISOString(); return /T00:00:00\.000Z$/.test(iso) ? iso.slice(0, 10) : iso.slice(0, 19); }
+    }
+    return value;
+  }
+  /** One level of nesting becomes dotted keys; a row sent as an array (DataTables' legacy format) gets keys "0", "1", ... */
+  function flattenRow(row) {
+    const inner = value => value && typeof value === "object" ? JSON.stringify(value).slice(0, 200) : plainValue(value);
+    if (Array.isArray(row)) { const out = {}; row.slice(0, 80).forEach((value, i) => { out[String(i)] = inner(value); }); return out; }
+    if (!row || typeof row !== "object") return { value: row };
+    const flat = {};
+    Object.keys(row).forEach(function (key) {
+      const value = row[key];
+      if (value && typeof value === "object" && !Array.isArray(value)) Object.keys(value).forEach(name => { flat[key + "." + name] = inner(value[name]); });
+      else flat[key] = Array.isArray(value) ? value.slice(0, 20).join(", ") : plainValue(value);
+    });
+    return flat;
+  }
+  function rowsAt(payload, path) {
+    let node = payload;
+    String(path || "").split(".").filter(Boolean).forEach(function (part) { node = node && typeof node === "object" && !Array.isArray(node) ? node[part] : undefined; });
+    if (Array.isArray(node)) return node;
+    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+      const key = ["data", "items", "results", "rows", "records", "value"].find(name => Array.isArray(payload[name]));
+      return key ? payload[key] : [payload];
+    }
+    return Array.isArray(payload) ? payload : [];
+  }
+  /** The page's current anti-forgery token (a hidden input of that name, or a csrf meta tag). */
+  function pageToken(name) {
+    const escaped = window.CSS && CSS.escape ? CSS.escape(name) : String(name).replace(/["\\]/g, "\\$&");
+    const field = document.querySelector('input[name="' + escaped + '"]');
+    if (field && field.value) return field.value;
+    const meta = document.querySelector('meta[name="csrf-token"], meta[name="_csrf"], meta[name="csrf_token"], meta[name="__RequestVerificationToken"]');
+    return meta ? meta.getAttribute("content") || "" : "";
+  }
+
+  /** Run a learned report: the request the app itself makes, sent with the user's own session (cookies),
+   * so the app checks access exactly as it always does. Returns { rows, truncated, max }. */
+  async function runLearnedCall(call, signal) {
+    const site = call.origin || "";
+    if (site && learnOrigins.indexOf(site.toLowerCase()) < 0) throw new Error("This report runs on another site that this page does not allow the assistant to call.");
+    const base = site ? "https://" + site : window.location.origin;
+    const url = new URL(call.path, base);
+    if (url.origin !== base || !/^\//.test(call.path) || /\/\/|\.\./.test(call.path)) throw new Error("The report address is not valid.");
+    Object.keys(call.query || {}).forEach(key => url.searchParams.set(key, call.query[key]));
+    const headers = { Accept: "application/json" };
+    if (call.headers && call.headers["X-Requested-With"] === "XMLHttpRequest") headers["X-Requested-With"] = "XMLHttpRequest";
+    const tokens = (call.from_page || []).map(item => ({ name: item.name, location: item.location, value: pageToken(item.name) }));
+    tokens.filter(t => t.location === "query" && t.value).forEach(t => url.searchParams.set(t.name, t.value));
+    let body;
+    if (call.method === "POST") {
+      if (call.body_kind === "form") {
+        const form = new URLSearchParams();
+        Object.keys(call.body || {}).forEach(key => form.set(key, call.body[key]));
+        tokens.filter(t => t.location === "body" && t.value).forEach(t => form.set(t.name, t.value));
+        body = form;
+        headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8";
+      } else {
+        const json = Object.assign({}, call.body || {});
+        tokens.filter(t => t.location === "body" && t.value).forEach(t => { json[t.name] = t.value; });
+        body = JSON.stringify(json);
+        headers["Content-Type"] = "application/json";
+      }
+    }
+    let pendingResponse;
+    replayDepth++;
+    try {
+      pendingResponse = window.fetch(url.toString(), { method: call.method, headers, body, credentials: site ? "include" : "same-origin", signal });
+    } finally { replayDepth--; }
+    const response = await pendingResponse;
+    if (response.status === 401 || response.status === 403) throw new Error("The app did not allow this report for your account (HTTP " + response.status + "). Sign in again or ask for access.");
+    if (!response.ok) throw new Error("The app could not produce this report (HTTP " + response.status + "). Try other options.");
+    let payload;
+    try { payload = await response.json(); } catch (_) { throw new Error("The app did not return data the assistant can read for this report."); }
+    const hidden = new Set(call.hidden || []);
+    let rows = rowsAt(payload, call.rows_path).map(flattenRow).map(function (row) {
+      const kept = {};
+      Object.keys(row).forEach(key => { if (!hidden.has(key)) kept[key] = row[key]; });
+      return kept;
+    });
+    const max = Number(call.max_rows) || 0;
+    const truncated = max > 0 && rows.length > max;
+    if (truncated) rows = rows.slice(0, max);
+    return { rows, truncated, max };
+  }
+
+  /** The report's options, filled for this run, as the app's own form had them; Run asks again with them. */
+  function renderOptions(report, question) {
+    const form = el("form", "aiplugin-options");
+    form.setAttribute("aria-label", (report.name || "Report") + " options");
+    form.append(el("p", "aiplugin-options-title", (report.name || "Report") + " options"));
+    const cameFrom = {};
+    (report.used || []).forEach(item => { cameFrom[item.name] = item.from; });
+    const hints = { question: "from your question", default: "usual choice", you: "your choice" };
+    (report.options || []).forEach(function (option) {
+      const wrap = el("label", "aiplugin-option");
+      wrap.append(el("span", "", option.label + (option.required ? " *" : "")));
+      let field;
+      if (option.type === "enum" || option.type === "boolean") {
+        field = el("select");
+        const choices = option.type === "boolean" ? [["true", "Yes"], ["false", "No"]] : option.choices || [];
+        if (!option.required || !option.value) {
+          const any = el("option", "", option.required ? "Choose…" : "Any");
+          any.value = "";
+          field.append(any);
+        }
+        choices.forEach(function (choice) { const item = el("option", "", choice[1] || choice[0]); item.value = choice[0]; field.append(item); });
+      } else {
+        field = el("input");
+        field.type = { date: "date", month: "month", number: "number", year: "number" }[option.type] || "text";
+        if (option.type === "year") { field.min = "1900"; field.max = "2100"; }
+      }
+      field.name = option.name;
+      field.value = option.value || "";
+      if (option.required) field.required = true;
+      wrap.append(field);
+      if (hints[cameFrom[option.name]]) wrap.append(el("small", "", hints[cameFrom[option.name]]));
+      form.append(wrap);
+    });
+    const run = el("button", "aiplugin-run", "Run report");
+    run.type = "submit";
+    form.append(run);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      const values = {};
+      Array.from(form.elements).forEach(function (field) { if (field.name) values[field.name] = field.value; });
+      search(question, { actionId: report.action_id, arguments: values }).catch(function () { /* shown in the status line */ });
+    });
+    return form;
+  }
+
+  function withOptions(data, question) {
+    const result = renderResult(data, { onFeedback: sendFeedback });
+    if (!data.report || !(data.report.options || []).length) return result;
+    const box = el("div");
+    box.append(renderOptions(data.report, question), result);
+    return box;
+  }
+
   function emit(name, detail) {
     document.dispatchEvent(new CustomEvent(name, { detail }));
   }
@@ -1522,8 +1703,26 @@
     recent.unshift(question);
     recent.length = Math.min(recent.length, 5);
     try {
-      const data = await authorizedFetch("/api/search", { workspace_id: workspace, question, page: pageContext() },
-        controller ? controller.signal : undefined);
+      const request = { workspace_id: workspace, question, page: pageContext() };
+      if (options.actionId != null) { request.action_id = options.actionId; request.arguments = options.arguments || {}; }
+      let data = await authorizedFetch("/api/search", request, controller ? controller.signal : undefined);
+      if (data.action === "call" && data.call) { // a learned report: make the app's own call now
+        progress.textContent = "Running " + ((data.report && data.report.name) || "the report") + " in the app…";
+        try {
+          const callStarted = Date.now();
+          const ran = await runLearnedCall(data.call, controller ? controller.signal : undefined);
+          const notes = ran.truncated ? ["Showing the first " + ran.max + " rows, the most your administrator allows."] : [];
+          data = Object.assign({}, data, { action: "results", rows: ran.rows, row_count: ran.rows.length, warnings: (data.warnings || []).concat(notes),
+            duration_ms: (data.duration_ms || 0) + (Date.now() - callStarted) });
+          sendOutcome(data.search_id, true, ran.rows.length, "");
+        } catch (callError) {
+          if (callError && callError.name === "AbortError") throw callError;
+          sendOutcome(data.search_id, false, 0, callError && callError.message);
+          const failure = new Error((callError && callError.message) || "The report could not be run.");
+          failure.report = data.report;
+          throw failure;
+        }
+      }
       status.replaceChildren();
       if (data.action === "navigate" && data.navigation) {
         status.textContent = data.answer || "Opening…";
@@ -1533,17 +1732,18 @@
         return data;
       }
       if (data.action === "message") {
-        output.replaceChildren(el("p", "aiplugin-summary", data.answer || ""), renderSuggestions(data.suggestions));
+        const optionsBar = data.report && (data.report.options || []).length ? renderOptions(data.report, question) : el("span");
+        output.replaceChildren(el("p", "aiplugin-summary", data.answer || ""), optionsBar, renderSuggestions(data.suggestions));
         emit("aiplugin:result", { question, result: data });
         return data;
       }
       if (draw) {
         if (target) {
-          target.replaceChildren(renderResult(data, { onFeedback: sendFeedback }));
+          target.replaceChildren(withOptions(data, question));
           output.replaceChildren(el("p", "aiplugin-summary", data.answer || "Results"),
             el("div", "aiplugin-meta", "Results are shown on the page."));
         } else {
-          output.replaceChildren(renderResult(data, { onFeedback: sendFeedback }));
+          output.replaceChildren(withOptions(data, question));
         }
       }
       emit("aiplugin:result", { question, result: data });
@@ -1560,7 +1760,8 @@
       status.className = "aiplugin-status aiplugin-error";
       const message = error && error.message && !/failed to fetch|networkerror|load failed/i.test(error.message)
         ? error.message : "Could not reach " + assistantName + ". Check your connection and try again.";
-      status.replaceChildren(el("span", "", message), chip("Try again", "", function () { search(question).catch(function () {}); }));
+      status.replaceChildren(el("span", "", message), chip("Try again", "", function () { search(question, options).catch(function () {}); }));
+      if (error && error.report && (error.report.options || []).length) output.replaceChildren(renderOptions(error.report, question));
       emit("aiplugin:error", { question, message: message });
       throw error;
     } finally {
@@ -1603,6 +1804,315 @@
     close: close
   };
   emit("aiplugin:ready", { version: window.AiPlugin.version });
+
+  // ---------- learning the app's reports from real use (data-learn="true") ----------
+  // When the app loads a report (an API call whose JSON response holds rows), remember how it asked for
+  // it: the route, the options the user chose and the form controls they came from (label, choices),
+  // where the rows are, their column names and types, and the table the page drew (header rows, labels,
+  // column order). Row values are never sent. Options with secret-looking names are dropped, and
+  // anti-forgery tokens are sent by name only. An admin approves each learned report before use.
+  if (learnReports) {
+    const SECRET = /pass|pwd|secret|token|auth(?!or)|sessionid|session_id|jsessionid|phpsessid|signature|otp|\bpin\b|cvv|card.?num|ssn|api.?key|private/i;
+    const PAGE_TOKEN = /csrf|xsrf|verificationtoken|antiforgery/i;
+    const UNSAFE_ROUTE = /log.?in|log.?out|sign.?in|sign.?out|password|token|oauth|\/auth\b|session/i;
+    const UNSAFE_POST = /create|add(?![a-z]*ress)|insert|save|update|edit|delete|remove|upload|import|approve|reject|submit|send|pay|transfer|cancel|register/i;
+    const apiOrigin = new URL(api, window.location.href).origin;
+    const tokenRoute = new URL(script.dataset.tokenUrl || "/api/aiplugin/token", window.location.href).href.split("?")[0];
+    const queue = [];
+    const recentKeys = new Map();
+    let flushTimer = null;
+    let lastClick = null;
+
+    document.addEventListener("click", function (event) {
+      const target = event.target && event.target.closest ? event.target.closest("button, a, [role=button], input[type=submit], input[type=button]") : null;
+      if (!target || target.closest(".aiplugin-panel, .aiplugin-launcher")) return;
+      const text = (target.innerText || target.value || target.getAttribute("aria-label") || target.title || "").replace(/\s+/g, " ").trim();
+      lastClick = { text: text.slice(0, 120), at: Date.now() };
+    }, true);
+    const recentLabel = () => lastClick && Date.now() - lastClick.at < 5000 ? lastClick.text : "";
+    const cellText = node => (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+
+    function headerMap(raw) {
+      const out = {};
+      try { new Headers(raw || {}).forEach(function (value, key) { out[key.toLowerCase()] = value; }); } catch (_) { /* unusual headers */ }
+      return out;
+    }
+    function jsonEntries(node, prefix, out, depth) {
+      Object.keys(node || {}).slice(0, 60).forEach(function (key) {
+        const value = node[key], name = prefix ? prefix + "." + key : key;
+        if (value && typeof value === "object" && !Array.isArray(value)) { if (depth < 3) jsonEntries(value, name, out, depth + 1); }
+        else if (!Array.isArray(value)) out.push([name, value == null ? "" : String(value), typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string"]);
+      });
+      return out;
+    }
+    function parseBody(body, contentType) {
+      const none = { kind: "", entries: [] };
+      if (body == null) return none;
+      if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) return { kind: "form", entries: Array.from(body.entries()) };
+      if (typeof FormData !== "undefined" && body instanceof FormData) return { kind: "form", entries: Array.from(body.entries()).filter(entry => typeof entry[1] === "string") };
+      if (typeof body !== "string") return none;
+      const text = body.trim();
+      if (text.charAt(0) === "{") { try { return { kind: "json", entries: jsonEntries(JSON.parse(text), "", [], 0) }; } catch (_) { return none; } }
+      if (/x-www-form-urlencoded/i.test(contentType || "") || /^[^=&\s{[]+=[^&]*(&|$)/.test(text)) return { kind: "form", entries: Array.from(new URLSearchParams(text).entries()) };
+      return none;
+    }
+    /** A report-like request worth learning, or null: GET/POST on this site (or an allowed API host),
+     * not the assistant's own calls, not sign-in or token routes, not a POST that changes data. */
+    function describeRequest(method, rawUrl, body, headers) {
+      let url;
+      try { url = new URL(String(rawUrl), window.location.href); } catch (_) { return null; }
+      method = String(method || "GET").toUpperCase();
+      if (method !== "GET" && method !== "POST") return null;
+      const bare = url.href.split("?")[0];
+      if (url.origin === apiOrigin || bare === tokenRoute || bare === telemetryUrl) return null;
+      const site = url.origin === window.location.origin ? "" : (url.protocol === "https:" && learnOrigins.indexOf(url.host.toLowerCase()) >= 0 ? url.host.toLowerCase() : null);
+      if (site === null || UNSAFE_ROUTE.test(url.pathname) || (method === "POST" && UNSAFE_POST.test(url.pathname))) return null;
+      return {
+        method, url, site, label: recentLabel(), ajax: /xmlhttprequest/i.test(headers["x-requested-with"] || ""),
+        body: Promise.resolve(body).then(value => parseBody(value, headers["content-type"])).catch(() => ({ kind: "", entries: [] }))
+      };
+    }
+    function labelOf(control) {
+      let text = control.labels && control.labels.length ? control.labels[0].innerText : "";
+      if (!text) text = control.getAttribute("aria-label") || "";
+      if (!text && control.getAttribute("aria-labelledby")) {
+        const ref = document.getElementById(control.getAttribute("aria-labelledby").split(" ")[0]);
+        text = ref ? ref.innerText : "";
+      }
+      if (!text) text = control.getAttribute("placeholder") || control.title || "";
+      if (!text && control.previousElementSibling && /^(LABEL|SPAN|B|STRONG|DIV)$/.test(control.previousElementSibling.tagName)) text = control.previousElementSibling.innerText;
+      const cell = control.closest("td");
+      if (!text && cell && cell.previousElementSibling) text = cell.previousElementSibling.innerText; // table-based legacy forms
+      return String(text || "").replace(/\s+/g, " ").replace(/[:*]\s*$/, "").trim().slice(0, 120);
+    }
+    /** The form control an option value came from: its label and, for a dropdown, its choices. */
+    function controlFor(name, value) {
+      const leaf = name.split(".").pop().replace(/\[\d*\]$/, "");
+      const skip = ["password", "hidden", "file", "submit", "button", "image", "reset"];
+      const controls = Array.from(document.querySelectorAll("select, input, textarea"))
+        .filter(c => !c.closest(".aiplugin-panel") && skip.indexOf((c.type || "").toLowerCase()) < 0);
+      const same = id => !!id && (id === name || id.toLowerCase() === leaf.toLowerCase());
+      let control = controls.find(c => same(c.name) || same(c.id));
+      if (!control && value !== "") {
+        const byValue = controls.filter(c => c.tagName === "SELECT" ? c.value === value : c.type === "date" && c.value === value);
+        if (byValue.length === 1) control = byValue[0];
+      }
+      if (!control) return null;
+      const type = (control.type || "").toLowerCase();
+      const kind = control.tagName === "SELECT" ? "select" : /^(date|datetime-local|month)$/.test(type) ? "date" : type === "number" ? "number"
+        : type === "checkbox" ? "checkbox" : type === "radio" ? "radio" : "text";
+      const found = { control: kind, label: labelOf(control) };
+      if (kind === "select") found.choices = Array.from(control.options).slice(0, 200)
+        .map(o => [String(o.value).slice(0, 120), ((o.text || "").replace(/\s+/g, " ").trim() || String(o.value)).slice(0, 120)]);
+      return found;
+    }
+    function findRows(json) {
+      const isRows = list => Array.isArray(list) && list.length > 0 && list.slice(0, 5).every(item => item && typeof item === "object");
+      if (isRows(json)) return { rows: json, path: "" };
+      let best = null;
+      (function walk(node, path, depth) {
+        if (!node || typeof node !== "object" || Array.isArray(node) || depth > 3) return;
+        Object.keys(node).slice(0, 50).forEach(function (key) {
+          const value = node[key], here = path ? path + "." + key : key;
+          if (isRows(value)) { if (!best || value.length > best.rows.length) best = { rows: value, path: here }; }
+          else walk(value, here, depth + 1);
+        });
+      })(json, "", 0);
+      return best;
+    }
+    function typeOf(values) {
+      const present = values.filter(v => !blank(v));
+      if (!present.length) return "text";
+      if (present.every(v => typeof v === "boolean")) return "boolean";
+      if (present.every(v => typeof v === "number" || (typeof v === "string" && v.length < 16 && /^-?\d+(\.\d+)?$/.test(v)))) return "number";
+      if (present.every(v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(v))) return "date";
+      return "text";
+    }
+    /** Does a table cell show this value? Equal text, the same number however formatted ("1,200.00" and
+     * 1200), or the same day however written (2025-11-03 and 03/11/2025 or 3 Nov 2025). */
+    function sameCell(text, value) {
+      const a = String(text || "").replace(/\s+/g, " ").trim().toLowerCase(), b = String(value == null ? "" : value).trim().toLowerCase();
+      if (!a || !b) return false;
+      if (a === b) return true;
+      const ymd = /^(\d{4})-(\d{2})-(\d{2})/.exec(b);
+      if (ymd) {
+        const want = ymd[1] + ymd[2] + ymd[3];
+        const dmy = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/.exec(a);
+        if (dmy) return [dmy[3] + dmy[2].padStart(2, "0") + dmy[1].padStart(2, "0"), dmy[3] + dmy[1].padStart(2, "0") + dmy[2].padStart(2, "0")].indexOf(want) >= 0;
+        const parsed = /[a-z]{3}/.test(a) ? new Date(Date.parse(a)) : null;
+        return !!parsed && !isNaN(parsed.getTime()) && parsed.getFullYear() + String(parsed.getMonth() + 1).padStart(2, "0") + String(parsed.getDate()).padStart(2, "0") === want;
+      }
+      const number = typeof value === "number" ? value : (/^-?\d+(\.\d+)?$/.test(b) ? Number(b) : null);
+      if (number === null || !/^[^a-z]*[\d][^a-z]*$/i.test(a.replace(/[a-z]{1,3}\b/gi, ""))) return false;
+      const shown = Number(a.replace(/[^\d.\-]/g, ""));
+      return !isNaN(shown) && Math.abs(shown - number) < 0.005 + Math.abs(number) * 1e-9;
+    }
+    function headerGrid(headRows) { // expand rowSpan/colSpan so every column knows its header cells
+      const grid = [];
+      headRows.forEach(function (tr, r) {
+        grid[r] = grid[r] || [];
+        let c = 0;
+        Array.from(tr.cells).forEach(function (cell) {
+          while (grid[r][c]) c++;
+          for (let dr = 0; dr < (cell.rowSpan || 1); dr++) {
+            for (let dc = 0; dc < (cell.colSpan || 1); dc++) { grid[r + dr] = grid[r + dr] || []; grid[r + dr][c + dc] = cell; }
+          }
+          c += cell.colSpan || 1;
+        });
+      });
+      return grid;
+    }
+    function titleNear(table) {
+      if (table.caption && cellText(table.caption)) return cellText(table.caption);
+      let node = table;
+      for (let depth = 0; node && depth < 6; depth++, node = node.parentElement) {
+        let sibling = node.previousElementSibling;
+        for (let i = 0; sibling && i < 6; i++, sibling = sibling.previousElementSibling) {
+          const heading = /^H[1-4]$/.test(sibling.tagName) ? sibling : sibling.querySelector && sibling.querySelector("h1, h2, h3, h4, .card-title, .panel-title, legend");
+          if (heading && cellText(heading)) return cellText(heading);
+        }
+      }
+      return "";
+    }
+    /** The table on the page that shows these rows: header rows, and per column the key, label and group. */
+    function findLayout(rows, keys) {
+      let best = null;
+      document.querySelectorAll("table").forEach(function (table) {
+        if (table.closest(".aiplugin-panel, .aiplugin-result") || !table.offsetParent) return;
+        const all = Array.from(table.rows);
+        let head = table.tHead ? Array.from(table.tHead.rows) : [];
+        if (!head.length && all.length && Array.from(all[0].cells).every(c => c.tagName === "TH")) head = [all[0]];
+        const body = all.filter(tr => head.indexOf(tr) < 0 && !(tr.parentNode && tr.parentNode.tagName === "TFOOT")
+          && Array.from(tr.cells).some(c => c.tagName === "TD")).slice(0, 12);
+        if (!body.length) return;
+        const grid = headerGrid(head);
+        const width = Math.max(grid.length ? grid[grid.length - 1].length : 0, ...body.map(tr => tr.cells.length));
+        const used = new Set(), columnKeys = [];
+        for (let c = 0; c < width; c++) {
+          const texts = body.map(tr => tr.cells[c] ? tr.cells[c].innerText : "").filter(t => String(t).trim());
+          let pick = null, pickHits = 0;
+          if (texts.length) keys.forEach(function (key) {
+            if (used.has(key)) return;
+            const values = rows.map(row => row[key]).filter(v => !blank(v));
+            const hits = texts.filter(t => values.some(v => sameCell(t, v))).length;
+            if (hits / texts.length >= 0.6 && hits > pickHits) { pick = key; pickHits = hits; }
+          });
+          if (pick) used.add(pick);
+          columnKeys.push(pick);
+        }
+        const mapped = columnKeys.filter(Boolean).length;
+        if (mapped < Math.min(2, keys.length) || mapped / width < 0.5 || (best && mapped <= best.mapped)) return;
+        const last = grid.length - 1, labels = [], groups = [];
+        for (let c = 0; c < width; c++) {
+          const leaf = last >= 0 ? grid[last][c] : null, above = last >= 1 ? grid[last - 1][c] : null;
+          labels.push(leaf ? cellText(leaf) : "");
+          groups.push(above && above !== leaf ? cellText(above) : "");
+        }
+        best = { mapped, layout: { title: titleNear(table).slice(0, 160),
+          headers: head.slice(-4).map(tr => Array.from(tr.cells).slice(0, 80).map(cell => ({ text: cellText(cell), span: Math.min(80, cell.colSpan || 1), rows: Math.min(4, cell.rowSpan || 1) }))),
+          keys: columnKeys.slice(0, 80), labels: labels.slice(0, 80), groups: groups.slice(0, 80) } };
+      });
+      return best ? best.layout : null;
+    }
+    function queueObservation(observation) {
+      const key = observation.method + " " + observation.route + "?" + observation.params.map(p => p.name + "=" + p.value).join("&");
+      const now = Date.now();
+      if (recentKeys.get(key) > now - 15000) return; // the same report with the same options, just reloaded
+      if (recentKeys.size > 200) recentKeys.clear();
+      recentKeys.set(key, now);
+      queue.push(observation);
+      if (queue.length >= 10) flushObservations(false);
+      else if (!flushTimer) flushTimer = setTimeout(function () { flushTimer = null; flushObservations(false); }, 4000);
+    }
+    function flushObservations(leaving) {
+      if (!queue.length) return;
+      const batch = queue.splice(0, 20);
+      getToken(false).then(function (value) {
+        return fetch(api + "/api/actions/observe", { method: "POST", keepalive: !!leaving,
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + value },
+          body: JSON.stringify({ workspace_id: workspace, observations: batch }) });
+      }).catch(function () { /* learning is best effort and never disturbs the app */ });
+    }
+    window.addEventListener("pagehide", function () { flushObservations(true); });
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flushObservations(true); });
+
+    function learnFrom(request, json) {
+      const found = findRows(json);
+      if (!found) return;
+      const rows = found.rows.slice(0, 50).map(flattenRow);
+      const keys = [];
+      rows.forEach(row => Object.keys(row).forEach(key => { if (keys.indexOf(key) < 0 && keys.length < 80) keys.push(key); }));
+      const fields = keys.map(key => ({ key: key.slice(0, 120), type: typeOf(rows.map(row => row[key])) }));
+      request.body.then(function (body) {
+        const raw = [];
+        request.url.searchParams.forEach((value, name) => raw.push([name, value, "query", ""]));
+        body.entries.forEach(entry => raw.push([entry[0], entry[1], "body", entry[2] || ""]));
+        const params = [];
+        raw.forEach(function (entry) {
+          const name = String(entry[0]).slice(0, 120);
+          if (!name || params.length >= 40 || params.some(p => p.name === name)) return;
+          if (PAGE_TOKEN.test(name)) { params.push({ name, location: entry[2], value: "" }); return; } // by name only
+          if (SECRET.test(name)) return;
+          const value = String(entry[1] == null ? "" : entry[1]).slice(0, 200);
+          const item = Object.assign({ name, location: entry[2], value }, controlFor(name, value) || {});
+          if (entry[3]) item.json_type = entry[3];
+          params.push(item);
+        });
+        const page = (window.location.pathname + (window.location.hash.indexOf("#/") === 0 ? window.location.hash.split("?")[0] : "")).slice(0, 300);
+        const send = layout => queueObservation({ method: request.method, route: request.url.pathname.slice(0, 500), origin: request.site,
+          body_kind: body.kind, headers: request.ajax ? { "X-Requested-With": "XMLHttpRequest" } : {}, params, rows_path: found.path,
+          row_count: found.rows.length, fields, layout, label: request.label, page, title: document.title.slice(0, 200) });
+        // Let the page draw its table first (and look once more for slow pages).
+        setTimeout(function () {
+          const layout = findLayout(rows, keys);
+          if (layout) send(layout);
+          else setTimeout(function () { send(findLayout(rows, keys)); }, 1600);
+        }, 900);
+      });
+    }
+
+    const fetchBefore = window.fetch;
+    window.fetch = function (input, init) {
+      let request = null;
+      if (replayDepth === 0) {
+        try {
+          const isRequest = typeof Request !== "undefined" && input instanceof Request;
+          const method = (init && init.method) || (isRequest ? input.method : "GET");
+          const headers = headerMap((init && init.headers) || (isRequest ? input.headers : null));
+          const body = init && init.body !== undefined ? init.body : (isRequest && String(method).toUpperCase() === "POST" ? input.clone().text() : null);
+          request = describeRequest(method, isRequest ? input.url : input, body, headers);
+        } catch (_) { request = null; }
+      }
+      const result = fetchBefore.apply(this, arguments);
+      if (request) result.then(function (response) {
+        if (!response.ok || (response.headers.get("content-type") || "").indexOf("json") < 0) return;
+        response.clone().json().then(json => learnFrom(request, json)).catch(function () {});
+      }, function () {});
+      return result;
+    };
+    const learnOpen = XMLHttpRequest.prototype.open, learnSend = XMLHttpRequest.prototype.send;
+    const learnHeader = XMLHttpRequest.prototype.setRequestHeader;
+    XMLHttpRequest.prototype.open = function (method, url) {
+      this.__aipluginLearn = { method: method, url: url, headers: {} };
+      return learnOpen.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+      if (this.__aipluginLearn && /^(x-requested-with|content-type)$/i.test(name)) this.__aipluginLearn.headers[String(name).toLowerCase()] = String(value);
+      return learnHeader.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.send = function (body) {
+      const info = this.__aipluginLearn;
+      let request = null;
+      if (info && replayDepth === 0) { try { request = describeRequest(info.method, info.url, body, info.headers); } catch (_) { request = null; } }
+      if (request) this.addEventListener("load", function () {
+        if (this.status < 200 || this.status >= 300 || (this.getResponseHeader("content-type") || "").indexOf("json") < 0) return;
+        let json = null;
+        try { json = this.responseType === "json" ? this.response : (this.responseType === "" || this.responseType === "text") ? JSON.parse(this.responseText) : null; } catch (_) { json = null; }
+        if (json) learnFrom(request, json);
+      }, { once: true });
+      return learnSend.apply(this, arguments);
+    };
+  }
 
   // Optional request monitoring. Collect route/status/timing only; never inspect auth headers or bodies.
   if (script.dataset.monitor === "true") {

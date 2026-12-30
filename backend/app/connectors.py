@@ -86,24 +86,7 @@ async def fetch_api(config: dict, credential: str | None, endpoint: dict | None 
     method = (endpoint or config).get("method", "GET").upper()
     if method not in {"GET", "POST"}:
         raise ValueError("Only GET and POST are supported")
-    headers = {"Accept": "application/json"}
-    user_context = user_context or {}
-    auth_mode = config.get("auth_mode", "service")
-    if auth_mode == "user_token":
-        if not user_context.get("upstream_token"):
-            raise ValueError("This API is configured for per-user authentication, but the host token contains no upstream token for this source")
-        headers["Authorization"] = f"Bearer {user_context['upstream_token']}"
-    elif credential:
-        headers["Authorization"] = f"Bearer {credential}"
-    if config.get("forward_user_id") and user_context.get("user_id"):
-        headers["X-User-ID"] = str(user_context["user_id"])[:160]
-    if config.get("forward_roles") and user_context.get("roles"):
-        headers["X-User-Roles"] = ",".join(str(role)[:80] for role in user_context["roles"][:20])
-    if config.get("forward_attributes"):
-        for claim in config["forward_attributes"]:
-            if claim in user_context.get("attributes", {}):
-                header = "X-User-" + re.sub(r"[^A-Za-z0-9-]", "-", str(claim))[:60]
-                headers[header] = str(user_context["attributes"][claim])[:200]
+    headers = _api_headers(config, credential, user_context or {})
     async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
         params = {}
         # Only safe path parameters and declared query parameters are forwarded from user claims.
@@ -122,6 +105,50 @@ async def fetch_api(config: dict, credential: str | None, endpoint: dict | None 
         rows = payload.get(key) if key else payload.get("results", payload.get("data", [payload]))
         return rows[:200] if isinstance(rows, list) else [rows]
     return []
+
+
+async def call_api(config: dict, credential: str | None, call: dict, user_context: dict | None = None,
+                   timeout_seconds: int = 12):
+    """Make a learned report call (see actions.build_call) against an API source; returns the JSON payload."""
+    base = validate_public_http_url(config["base_url"])
+    path = str(call.get("path") or "")
+    if not path.startswith("/") or ".." in path or "//" in path or "://" in path:
+        raise ValueError("Report path must be an absolute path without traversal")
+    method = str(call.get("method") or "GET").upper()
+    if method not in {"GET", "POST"}:
+        raise ValueError("Only GET and POST are supported")
+    headers = _api_headers(config, credential, user_context or {})
+    if (call.get("headers") or {}).get("X-Requested-With") == "XMLHttpRequest":
+        headers["X-Requested-With"] = "XMLHttpRequest"
+    body = call.get("body") if method == "POST" else None
+    async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=False) as client:
+        response = await client.request(method, base + path, headers=headers, params=call.get("query") or {},
+                                        data=body if call.get("body_kind") == "form" else None,
+                                        json=body if call.get("body_kind") != "form" else None)
+        response.raise_for_status()
+        return response.json()
+
+
+def _api_headers(config: dict, credential: str | None, user_context: dict) -> dict:
+    """Accept JSON; the service credential or the user's own upstream token; forwarded user claims."""
+    headers = {"Accept": "application/json"}
+    auth_mode = config.get("auth_mode", "service")
+    if auth_mode == "user_token":
+        if not user_context.get("upstream_token"):
+            raise ValueError("This API is configured for per-user authentication, but the host token contains no upstream token for this source")
+        headers["Authorization"] = f"Bearer {user_context['upstream_token']}"
+    elif credential:
+        headers["Authorization"] = f"Bearer {credential}"
+    if config.get("forward_user_id") and user_context.get("user_id"):
+        headers["X-User-ID"] = str(user_context["user_id"])[:160]
+    if config.get("forward_roles") and user_context.get("roles"):
+        headers["X-User-Roles"] = ",".join(str(role)[:80] for role in user_context["roles"][:20])
+    if config.get("forward_attributes"):
+        for claim in config["forward_attributes"]:
+            if claim in user_context.get("attributes", {}):
+                header = "X-User-" + re.sub(r"[^A-Za-z0-9-]", "-", str(claim))[:60]
+                headers[header] = str(user_context["attributes"][claim])[:200]
+    return headers
 
 
 def fetch_mysql(config: dict, credential: str | None, sql: str, params: dict | None = None,
