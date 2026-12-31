@@ -63,6 +63,8 @@ class SearchRequest(BaseModel):
     # Run a learned report again with options the user changed in the widget's options bar.
     action_id: int | None = None
     arguments: dict[str, Annotated[str, Field(max_length=200)]] | None = Field(default=None, max_length=40)
+    # The user picked this report from the "Which report?" choices: the question is learned for it.
+    picked: bool = False
 
 
 class PageCreate(BaseModel):
@@ -114,8 +116,11 @@ class SearchResponse(BaseModel):
     # A learned report: the host API call to make (method, path, query, body, rows_path, hidden columns).
     call: dict[str, Any] | None = None
     # The learned report that answered: {action_id, name, options: the options bar, used: values and where
-    # they came from (question, default, you)}.
+    # they came from (question, default, you), missing: options the user must choose before it runs}.
     report: dict[str, Any] | None = None
+    # Two or more learned reports fit the question equally well: [{action_id, name, description}].
+    # Run the chosen one with action_id and picked=true.
+    choices: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class FeedbackRequest(BaseModel):
@@ -195,7 +200,7 @@ class ObservedParam(BaseModel):
     label: str = Field(default="", max_length=120)
     control: Literal["", "select", "date", "number", "text", "checkbox", "radio"] = ""
     choices: list[Annotated[list[Annotated[str, Field(max_length=120)]], Field(min_length=2, max_length=2)]] = Field(
-        default_factory=list, max_length=200)
+        default_factory=list, max_length=500)
     # For JSON bodies: the value's JSON type, so it is sent back as a number or true/false, not as text.
     json_type: Literal["", "string", "number", "boolean"] = ""
 
@@ -259,8 +264,10 @@ class ActionParam(BaseModel):
     from_page: bool = False
     default: str = Field(default="", max_length=200)
     choices: list[Annotated[list[Annotated[str, Field(max_length=120)]], Field(min_length=2, max_length=2)]] = Field(
-        default_factory=list, max_length=200)
+        default_factory=list, max_length=500)
     json_type: Literal["", "string", "number", "boolean"] = ""
+    # When the question does not say, show the options (filled with the default) and wait for the user.
+    ask: bool = False
 
 
 class ActionField(BaseModel):
@@ -282,6 +289,16 @@ class ActionUpdate(BaseModel):
     rows_path: str = Field(default="", max_length=200, pattern=r"^[A-Za-z0-9_$.-]*$")
     params: list[ActionParam] = Field(default_factory=list, max_length=40)
     fields: list[ActionField] = Field(default_factory=list, max_length=120)
+    # Forget the words and questions learned from people's questions and feedback.
+    forget_learning: bool = False
+
+
+class AdminSignIn(BaseModel):
+    key: str = Field(default="", max_length=400)
+
+
+class KeyCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
 
 
 class SearchOutcome(BaseModel):

@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  const VERSION = "1.6.0";
+  const VERSION = "1.7.0";
   const script = document.currentScript;
   if (!script) return;
   const api = script.dataset.api || "http://localhost:8002";
@@ -14,6 +14,7 @@
   // Other HTTPS API hosts whose report calls are learned and run again (default: this site only).
   const learnOrigins = (script.dataset.learnOrigins || "").split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
   let replayDepth = 0; // > 0 while the assistant itself runs a learned report, so it is not learned again
+  let listCounter = 0; // ids for the searchable lists of long report options
 
   // ---------- styles (class-prefixed so host CSS and ours do not collide) ----------
   if (!document.getElementById("aiplugin-styles")) {
@@ -114,6 +115,12 @@
       ".aiplugin-option input,.aiplugin-option select{font:inherit;font-size:12px;padding:5px 7px;border:1px solid #dce5dd;border-radius:6px;background:#fff;color:#26342a;min-width:120px;max-width:220px;height:auto;box-sizing:border-box}",
       ".aiplugin-option input:focus,.aiplugin-option select:focus{outline:2px solid #26735455;border-color:#267354}",
       ".aiplugin-option small{color:#6e786e;font-size:11px}",
+      ".aiplugin-needed input,.aiplugin-needed select{border-color:#b7791f;background:#fffaf0}",
+      ".aiplugin-needed small{color:#8a5a12;font-weight:600}",
+      ".aiplugin-choices{display:flex;flex-direction:column;gap:6px;margin:8px 0}",
+      ".aiplugin-choice{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:1px solid #cfe0d4;background:#f4f8f4;color:#1f5e45;border-radius:8px;padding:8px 11px;cursor:pointer;font:inherit;font-size:13px}",
+      ".aiplugin-choice small{color:#5d6b60;font-size:11px}",
+      ".aiplugin-choice:hover,.aiplugin-choice:focus-visible{border-color:#267354;outline:none;background:#eaf3ec}",
       ".aiplugin-run{padding:6px 14px;border:0;border-radius:6px;background:#267354;color:#fff;cursor:pointer;font:inherit;font-size:12px}",
       ".aiplugin-run:focus-visible{outline:2px solid #26342a;outline-offset:2px}",
       ".aiplugin-call-note{font-size:12px;color:#4d5a50;padding:8px 10px;border:1px dashed #dce5dd;border-radius:8px;word-break:break-all}"
@@ -1488,11 +1495,27 @@
     const cameFrom = {};
     (report.used || []).forEach(item => { cameFrom[item.name] = item.from; });
     const hints = { question: "from your question", default: "usual choice", you: "your choice" };
+    const needed = new Set(report.missing || []);
+    const lookups = {}; // long lists are typed and searched; the typed label maps back to its value
+    let firstNeeded = null;
     (report.options || []).forEach(function (option) {
-      const wrap = el("label", "aiplugin-option");
-      wrap.append(el("span", "", option.label + (option.required ? " *" : "")));
+      const wrap = el("label", "aiplugin-option" + (needed.has(option.name) ? " aiplugin-needed" : ""));
+      wrap.append(el("span", "", option.label + (option.required || needed.has(option.name) ? " *" : "")));
       let field;
-      if (option.type === "enum" || option.type === "boolean") {
+      const longList = option.type === "enum" && (option.choices || []).length > 12;
+      if (longList) {
+        listCounter += 1;
+        const list = el("datalist");
+        list.id = "aiplugin-list-" + listCounter;
+        option.choices.forEach(function (choice) { const item = el("option"); item.value = choice[1] || choice[0]; list.append(item); });
+        field = el("input");
+        field.type = "text";
+        field.autocomplete = "off";
+        field.placeholder = "Type to search…";
+        field.setAttribute("list", list.id);
+        lookups[option.name] = option.choices;
+        wrap.append(list);
+      } else if (option.type === "enum" || option.type === "boolean") {
         field = el("select");
         const choices = option.type === "boolean" ? [["true", "Yes"], ["false", "No"]] : option.choices || [];
         if (!option.required || !option.value) {
@@ -1507,10 +1530,16 @@
         if (option.type === "year") { field.min = "1900"; field.max = "2100"; }
       }
       field.name = option.name;
-      field.value = option.value || "";
-      if (option.required) field.required = true;
+      field.value = longList ? choiceLabel(option.choices, option.value) : option.value || "";
+      if (option.required || needed.has(option.name)) field.required = true;
+      if (longList) field.addEventListener("input", function () { field.setCustomValidity(""); });
       wrap.append(field);
-      if (hints[cameFrom[option.name]]) wrap.append(el("small", "", hints[cameFrom[option.name]]));
+      if (needed.has(option.name)) {
+        wrap.append(el("small", "", option.value ? "usual choice: check it" : "needed to run"));
+        if (!firstNeeded) firstNeeded = field;
+      } else if (hints[cameFrom[option.name]]) {
+        wrap.append(el("small", "", hints[cameFrom[option.name]]));
+      }
       form.append(wrap);
     });
     const run = el("button", "aiplugin-run", "Run report");
@@ -1519,10 +1548,44 @@
     form.addEventListener("submit", function (event) {
       event.preventDefault();
       const values = {};
-      Array.from(form.elements).forEach(function (field) { if (field.name) values[field.name] = field.value; });
+      let invalid = null;
+      Array.from(form.elements).forEach(function (field) {
+        if (!field.name) return;
+        values[field.name] = field.value;
+        if (lookups[field.name] && field.value.trim()) {
+          const typed = field.value.trim().toLowerCase();
+          const found = lookups[field.name].find(function (c) { return String(c[1] || c[0]).toLowerCase() === typed; }) ||
+            lookups[field.name].find(function (c) { return String(c[0]).toLowerCase() === typed; });
+          if (found) values[field.name] = found[0];
+          else if (!invalid) { invalid = field; field.setCustomValidity("Choose one of the listed values."); }
+        }
+      });
+      if (invalid) { invalid.reportValidity(); return; }
       search(question, { actionId: report.action_id, arguments: values }).catch(function () { /* shown in the status line */ });
     });
+    if (firstNeeded) setTimeout(function () { try { firstNeeded.focus({ preventScroll: true }); } catch (e) { /* older browsers */ } }, 0);
     return form;
+  }
+
+  function choiceLabel(choices, value) {
+    const found = (choices || []).find(function (c) { return String(c[0]) === String(value); });
+    return found ? found[1] || found[0] : value || "";
+  }
+
+  /** "Which report do you mean?": each choice runs that report, and the question is learned for it. */
+  function renderChoices(choices, question) {
+    const box = el("div", "aiplugin-choices");
+    (choices || []).forEach(function (choice) {
+      const item = el("button", "aiplugin-choice");
+      item.type = "button";
+      item.append(el("span", "", choice.name));
+      if (choice.description) item.append(el("small", "", choice.description));
+      item.addEventListener("click", function () {
+        search(question, { actionId: choice.action_id, picked: true }).catch(function () { /* shown in the status line */ });
+      });
+      box.append(item);
+    });
+    return box;
   }
 
   function withOptions(data, question) {
@@ -1704,7 +1767,11 @@
     recent.length = Math.min(recent.length, 5);
     try {
       const request = { workspace_id: workspace, question, page: pageContext() };
-      if (options.actionId != null) { request.action_id = options.actionId; request.arguments = options.arguments || {}; }
+      if (options.actionId != null) {
+        request.action_id = options.actionId;
+        if (options.arguments) request.arguments = options.arguments;
+        if (options.picked) request.picked = true;
+      }
       let data = await authorizedFetch("/api/search", request, controller ? controller.signal : undefined);
       if (data.action === "call" && data.call) { // a learned report: make the app's own call now
         progress.textContent = "Running " + ((data.report && data.report.name) || "the report") + " in the app…";
@@ -1733,7 +1800,8 @@
       }
       if (data.action === "message") {
         const optionsBar = data.report && (data.report.options || []).length ? renderOptions(data.report, question) : el("span");
-        output.replaceChildren(el("p", "aiplugin-summary", data.answer || ""), optionsBar, renderSuggestions(data.suggestions));
+        output.replaceChildren(el("p", "aiplugin-summary", data.answer || ""), optionsBar, renderChoices(data.choices, question),
+          renderSuggestions(data.suggestions));
         emit("aiplugin:result", { question, result: data });
         return data;
       }
@@ -1902,7 +1970,7 @@
       const kind = control.tagName === "SELECT" ? "select" : /^(date|datetime-local|month)$/.test(type) ? "date" : type === "number" ? "number"
         : type === "checkbox" ? "checkbox" : type === "radio" ? "radio" : "text";
       const found = { control: kind, label: labelOf(control) };
-      if (kind === "select") found.choices = Array.from(control.options).slice(0, 200)
+      if (kind === "select") found.choices = Array.from(control.options).slice(0, 500)
         .map(o => [String(o.value).slice(0, 120), ((o.text || "").replace(/\s+/g, " ").trim() || String(o.value)).slice(0, 120)]);
       return found;
     }

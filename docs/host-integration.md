@@ -4,13 +4,28 @@ QueryPilot is separate from the connected application. Your server keeps the use
 
 ## 1. Discover and approve API endpoints
 
-In the admin dashboard choose **Data sources â†’ API discovery**, enter the API origin, and optionally supply a read-only bearer credential. Localhost HTTP is supported for testing only; use HTTPS for remote APIs. QueryPilot checks common OpenAPI/Swagger locations (`/openapi.json`, `/swagger.json`, `/api-docs`) and lists supported `GET` and `POST` operations. Review the descriptions and select only endpoints intended for reporting. Unsupported endpoints, including mutating `PUT`, `PATCH`, and `DELETE`, are excluded. Discovery reads documentation metadata; it does not copy application records into QueryPilot.
+In the admin dashboard choose **Data sources → API discovery**, enter the API origin, and optionally supply a read-only bearer credential. Localhost HTTP is supported for testing only; use HTTPS for remote APIs. QueryPilot checks common OpenAPI/Swagger locations (`/openapi.json`, `/swagger.json`, `/api-docs`) and lists supported `GET` and `POST` operations. Review the descriptions and select only endpoints intended for reporting. Unsupported endpoints, including mutating `PUT`, `PATCH`, and `DELETE`, are excluded. Discovery reads documentation metadata; it does not copy application records into QueryPilot.
 
-If the API has no OpenAPI document, add endpoints manually through the connector API and describe their purpose, parameters, and response shape. Endpoint descriptions and sample questions are configuration metadata (â€œtrainingâ€), not model fine-tuning.
+If the API has no OpenAPI document, add endpoints manually through the connector API and describe their purpose, parameters, and response shape. Endpoint descriptions and sample questions are configuration metadata (“training”), not model fine-tuning.
 
 ## 2. Connect user identity
 
-After the host app authenticates a user, its backend signs a token with the workspace signing secret. Include a stable user ID, roles, and only the claims needed by access rules:
+After the host app signs a user in, its backend gets a 10-minute QueryPilot token for that user. The widget fetches it from your app through `data-token-url`. There are two ways to make the token.
+
+**Recommended: ask QueryPilot with a server key.** Create a server key on the dashboard's **Security** tab. A key is shown once and only its hash is stored. Your token route then makes one HTTPS call, and needs no JWT library and no shared secret:
+
+```http
+POST https://YOUR_AIPLUGIN_HOST/api/tokens
+X-Api-Key: qpk_...            (from your secret store, never sent to the browser)
+Content-Type: application/json
+
+{"workspace_id": "WORKSPACE_PUBLIC_ID", "user_id": "host-user-482",
+ "roles": ["sales-analyst"], "attributes": {"department": "sales", "region": "west"}}
+```
+
+It returns `{"access_token": "...", "expires_in": 600}`. Your route passes that back to the widget unchanged. The Security tab has copy-ready versions of this route for Node.js, ASP.NET Core, Java (Spring), PHP and Python. A key works only for its own workspace and can be revoked at any time. To rotate a key, create a new one, deploy it, then revoke the old one. In development with no `ADMIN_API_KEY` set, `/api/tokens` also works without a key, for local tests (`data-demo="true"`). Production always requires the key.
+
+**Or sign the token yourself** with the deployment's `JWT_SECRET` (HS256). Include a stable user ID, roles, and only the claims needed by access rules:
 
 ```json
 {
@@ -307,6 +322,61 @@ Search response fields for learned reports:
 ```
 
 The training-data export (`training-data.jsonl`) includes these question, report and options lines.
+
+**Options the report needs are asked for, not guessed.** Each option has an **Ask** setting. When the question does not set an option marked Ask ("sales summary for October", with no branch), nothing runs yet. The response has `action: "message"` and `report.missing` lists the options to choose. The widget shows the options bar with those options marked "needed to run". The values the question did give (the dates) and the usual value, if any, are already filled in. The user presses **Run report**. Ask is suggested for list, text and number options that people do not nearly always set the same way, and never for dates, which keep their learned habit. A default is suggested only after at least three uses, so one look at a branch does not make it the default. Lists of more than 12 choices (customers, products) become a box the user types into to search, and the typed name is sent as its value.
+
+**When two reports fit, the user picks.** If two approved reports match a question equally well and the question names neither of them, the assistant asks instead of guessing. The response has `action: "message"` with `choices`: `[{"action_id", "name", "description"}]`. The widget shows them as buttons. A pick searches again with `action_id` and `"picked": true`, and the question is then remembered for that report: the next time it runs that report straight away. A question that names a report ("sales detail for Dhaka") always runs that report.
+
+**Learning from questions.** Every learned report also learns from how it is used:
+
+| What happened | What is learned |
+|---|---|
+| A question ran the report and the call worked (the widget's outcome, or a server-mode run) | Its topic words count toward the report, and the question is remembered for it |
+| The user picked the report from the choices | The same, counted double |
+| 👍 on the answer | The same |
+| 👎 on the answer | That question never runs this report again; its words count against it |
+
+Only topic words are kept: option values ("Dhaka", "Main store") and dates are removed first, and row values are never seen. Admins see the learned words, the number of remembered questions and those marked not helpful in the report's editor. **Forget what was learned from questions** clears them (`"forget_learning": true` in `PUT /api/workspaces/{id}/actions/{action_id}`). **Try a question** shows whether a question would ask which report it means.
+
+## 8. Run it in production
+
+QueryPilot runs in two modes, set with `APP_ENV`.
+
+| | `development` (default) | `production` |
+|---|---|---|
+| Starts with unsafe settings | Yes; the dashboard's Security tab lists them | No: it stops at start-up and names what is missing |
+| Dashboard sign-in | Open when `ADMIN_API_KEY` is empty | Admin key required |
+| `POST /api/tokens` | Open when `ADMIN_API_KEY` is empty (demo tokens) | Workspace server key (`X-Api-Key`) or a signed-in admin |
+| `/docs` API explorer | On | Off (`ENABLE_API_DOCS=true` turns it on) |
+| HSTS header | No | Yes |
+
+**Before going live:**
+
+1. Run `cd backend && python -m app.manage secrets`. Put the printed `JWT_SECRET`, `ADMIN_API_KEY` and `CREDENTIAL_ENCRYPTION_KEY` in your secret store or `.env`. An installation that already has saved source passwords must keep its current credential key: print it with `python -m app.manage credential-key` and set that value instead of the new one.
+2. Set `APP_ENV=production`, `BACKEND_CORS_ORIGINS` to your app and dashboard origins (`https://…`, no `*`), and `DATABASE_URL` to MySQL.
+3. Run `python -m app.manage check`. It exits with code 1 while production would refuse to start.
+4. Sign in to the dashboard with the admin key, create a server key on the **Security** tab, and add your app's token route.
+
+**Install with Docker.** Copy `.env.example` to `.env`, fill it in, then run `docker compose up -d --build`. This starts MySQL, Ollama, the API on port 8000 (as a non-root user, with a health check on `/ready`) and the dashboard on port 3000. The widget is served at `:3000/embed/v1.js`. `COMPOSE_PUBLIC_API_URL` is the API address browsers use, built into the dashboard. A MySQL password with `@`, `:` or `/` must be URL-encoded in the database URL; or set `COMPOSE_DATABASE_URL` directly.
+
+**Built in:**
+
+- **Sign-in and access.** All configuration routes need a signed-in platform admin or a workspace user token with the `admin` role. This covers workspaces, sources, policies, endpoints, observed APIs, pages, rules, documents, learned reports, keys and audit. A dashboard session (`POST /api/admin/session`, 8 hours by default) can never be used as a widget token.
+- **Server keys.** `GET`, `POST` and `DELETE /api/workspaces/{id}/keys`. A workspace can have at most 20 active keys. Each shows its last use.
+- **Audit log.** `GET /api/workspaces/{id}/audit-events` records who changed sources, policies, rules, documents, learned reports and keys. Passwords and keys are never written to it.
+- **Rate limits.** Per user (bearer token), or per IP address without one: 60 searches, 600 API calls and 10 sign-in attempts a minute by default (`RATE_LIMIT_*`). Over the limit, the API answers `429` with `Retry-After`. Limits are counted in each process, so with several workers or replicas, add limits at your gateway too.
+- **Requests.** Every response carries `X-Request-ID`; send your own to trace a request across systems. Bodies over `MAX_REQUEST_BYTES` (2 MB) are refused with `413`. Unexpected errors return the request id and no internal details.
+- **Logs.** One JSON line per request (`LOG_FORMAT=json`): time, request id, method, path without the query string, status, duration and client. Questions, tokens and bodies are not logged.
+- **Health.** `/health` reports liveness and version. `/ready` checks the database and returns `503` when it does not answer; point load balancers at `/ready`.
+- **Headers.** `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, and `Cache-Control: no-store` on API answers.
+
+**Upgrading an existing installation.**
+
+- The dashboard now signs in first. In development with no `ADMIN_API_KEY` this happens automatically.
+- Scripts that called configuration routes without a token must now send an admin token.
+- Host apps that sign tokens themselves with `JWT_SECRET` keep working.
+- Host apps that called `/api/tokens` without a key must add `X-Api-Key` once `ADMIN_API_KEY` is set or `APP_ENV=production`.
+- New tables are created at start-up. No existing table changes.
 
 ## Identity and per-user API access
 

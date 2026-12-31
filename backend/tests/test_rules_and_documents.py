@@ -13,6 +13,8 @@ from pathlib import Path
 
 _DB = Path(tempfile.mkdtemp()) / "rules-test.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{_DB.as_posix()}"
+os.environ["APP_ENV"] = "development"
+os.environ["ADMIN_API_KEY"] = ""  # development sign-in needs no key
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -69,6 +71,7 @@ async def fake_plan(question, sources, examples=None, context="", *, strict=Fals
 main.fetch_mysql = fake_fetch
 main.plan = fake_plan
 client = TestClient(main.app)
+main.log.setLevel("WARNING")  # no access-log line per test request
 
 
 def token(workspace: str, roles: list[str], **attributes) -> dict:
@@ -77,13 +80,16 @@ def token(workspace: str, roles: list[str], **attributes) -> dict:
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
+ADMIN = {"Authorization": "Bearer " + client.post("/api/admin/session", json={}).json()["access_token"]}
+
+
 def setup_workspace() -> tuple[str, dict]:
-    workspace = client.post("/api/workspaces", json={"name": "Rules test"}).json()["public_id"]
-    source = client.post(f"/api/workspaces/{workspace}/sources", json={
+    workspace = client.post("/api/workspaces", json={"name": "Rules test"}, headers=ADMIN).json()["public_id"]
+    source = client.post(f"/api/workspaces/{workspace}/sources", headers=ADMIN, json={
         "name": "ERP", "kind": "mysql", "config": {"url": "mysql+pymysql://reader@db.example.com/erp",
                                                    "tables": ["orders", "stock"], "schema": SCHEMA}}).json()
     for role, reports in (("staff", ["table", "chart"]), ("admin", [])):
-        client.post(f"/api/workspaces/{workspace}/policies", json={"role": role, "allowed_source_ids": [source["id"]],
+        client.post(f"/api/workspaces/{workspace}/policies", headers=ADMIN, json={"role": role, "allowed_source_ids": [source["id"]],
                                                                    "allowed_reports": reports})
     return workspace, token(workspace, ["admin"])
 

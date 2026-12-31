@@ -289,7 +289,7 @@ def observe(db: Session, workspace_id: int, observation, roles: list[str], today
         if control:
             _bump(entry["controls"], control, 5)
         if choices:
-            entry["choices"] = [[str(v)[:120], str(t)[:120]] for v, t in choices[:200]]
+            entry["choices"] = [[str(v)[:120], str(t)[:120]] for v, t in choices[:500]]
         value = (value or "").strip()
         if not value:
             entry["empty"] += 1
@@ -365,6 +365,7 @@ def suggest_config(action) -> dict:
         kind = _top(entry.get("types")) or "text"
         common = _top(values) or ""
         share = (values.get(common, 0) / present) if present else 0
+        habit = present >= 3 and share >= 0.6  # one use is not a habit: no default from it
         param = {"name": name, "location": entry.get("location", "query"),
                  "label": (_top(entry.get("labels")) or humanize(name.split(".")[-1]))[:120], "type": kind, "format": "",
                  "role": "", "required": present >= 0.9 * seen, "fixed": False, "from_page": False, "default": "",
@@ -385,18 +386,23 @@ def suggest_config(action) -> dict:
         elif control == "select" or choices:
             param["type"] = "enum"
             param["choices"] = choices or [[v, v] for v in sorted(values)]
-            param["default"] = common if share >= 0.6 else ""
+            param["default"] = common if habit else ""
         elif not control and len(values) <= 1:
             # set by the app's own code (page size, output format ...): always sent as it was
             param.update(fixed=True, default=common, type="text" if kind == "boolean" else kind)
         elif kind in ("text", "number") and 1 < len(values) <= 12 and seen >= 3 and len(values) < present:
-            param.update(type="enum", choices=[[v, v] for v in sorted(values)], default=common if share >= 0.6 else "")
+            param.update(type="enum", choices=[[v, v] for v in sorted(values)], default=common if habit else "")
         else:
-            param["default"] = common if share >= 0.6 else ""
+            param["default"] = common if habit else ""
         if re.search(r"start|from|begin|since|min", name, re.I) and param["type"] in ("date", "month"):
             param["role"] = "start"
         elif re.search(r"end|to$|^to|until|till|max", name, re.I) and param["type"] in ("date", "month"):
             param["role"] = "end"
+        # Which branch, warehouse or customer: ask when the question does not say, unless people
+        # nearly always choose the same one. Dates keep their learned habit ("this month so far").
+        strong = present >= 3 and share >= 0.8
+        param["ask"] = bool(param["required"] and not param["fixed"] and not param["from_page"]
+                            and param["type"] in ("enum", "text", "number", "boolean") and not strong)
         params.append(param)
     dates = [p for p in params if p["type"] == "date" and not p["fixed"]]
     if len(dates) == 2 and not any(p["role"] for p in dates):
@@ -601,6 +607,10 @@ def _vocabulary(action, config: dict) -> dict[str, float]:
     for param in config.get("params") or []:
         if not param.get("fixed"):
             add(param.get("label"), 0.5)
+    # Words of questions this report answered well (or that people picked it for) count too.
+    for word, score in (learned.get("phrases") or {}).items():
+        if score > 0 and word not in _GENERIC:
+            words[word] = max(words.get(word, 0.0), min(2.5, 1.0 + 0.5 * score))
     return words
 
 
@@ -646,27 +656,92 @@ def _topic_units(question: str, spans: list[tuple[int, int]], terms: list[dict] 
     return units
 
 
-def match(question: str, actions: list, terms: list[dict] | None = None, today: date | None = None):
-    """The approved report a question names, with its score, or (None, 0). A report matches when the
-    question's topic words (after dates and option values are set aside) are mostly its words."""
+def _key(units: list[set[str]]) -> str:
+    """A question's topic, order and plural forms aside: "sales summary for Dhaka" -> "sale summary"."""
+    return " ".join(sorted({min(sorted(unit), key=len) for unit in units}))[:200]
+
+
+def rank(question: str, actions: list, terms: list[dict] | None = None, today: date | None = None) -> list[tuple]:
+    """Reports that fit the question, best first: [(action, score, sure)]. A report fits when the
+    question's topic words (dates and option values set aside) are mostly its words. "sure" means the
+    question names the report or is one it answered before; a question people marked as not helpful
+    for a report never picks that report again."""
     today = today or date.today()
-    best, best_score = None, 0.0
     period_spans = find_period(question, today)[1]
+    ranked = []
     for action in actions:
         config = effective_config(action)
         _, enum_spans = _enum_matches(question, config)
         units = _topic_units(question, period_spans + enum_spans, terms)
         if not units:
             continue
+        remembered = ((action.learned or {}).get("questions") or {}).get(_key(units), 0)
+        if remembered < 0:
+            continue
         vocabulary = _vocabulary(action, config)
         matched = [max(vocabulary.get(w, 0.0) for w in unit) for unit in units]
-        if max(matched) < 2:
-            continue
         score = sum(matched) / (3 * len(units)) + (0.1 if enum_spans else 0.0)
-        if score >= 0.45 and (score > best_score or (score == best_score and best is not None
-                                                     and action.observations > best.observations)):
-            best, best_score = action, score
-    return best, round(best_score, 3)
+        named = len((action.name or "").strip()) > 2 and _find_phrase(_strip(question, period_spans), action.name) is not None
+        if named:
+            score += 0.3
+        if remembered > 0:
+            score = max(score, 1.2) + min(remembered, 20) * 0.01
+        elif max(matched) < 2 or score < 0.45:
+            continue
+        ranked.append((action, round(score, 3), named or remembered > 0))
+    ranked.sort(key=lambda item: (-item[1], -(item[0].observations or 0)))
+    return ranked
+
+
+def match(question: str, actions: list, terms: list[dict] | None = None, today: date | None = None):
+    """The best-fitting report and its score, or (None, 0)."""
+    ranked = rank(question, actions, terms, today)
+    return (ranked[0][0], ranked[0][1]) if ranked else (None, 0.0)
+
+
+# ---------- learning from questions -----------------------------------------------------------------
+
+_MAX_PHRASES = 80
+_MAX_QUESTIONS = 60
+# (word weight, question weight). A question marked not helpful is never answered with the report again.
+SIGNALS = {"ran": (1.0, 1), "picked": (2.0, 2), "helpful": (2.0, 1), "not_helpful": (-3.0, None)}
+
+
+def topic_key(question: str, action, terms: list[dict] | None = None, today: date | None = None) -> tuple[str, list[str]]:
+    today = today or date.today()
+    config = effective_config(action)
+    spans = find_period(question, today)[1] + _enum_matches(question, config)[1]
+    units = _topic_units(question, spans, terms)
+    return _key(units), sorted({min(sorted(unit), key=len) for unit in units})
+
+
+def reinforce(action, question: str, signal: str, terms: list[dict] | None = None, today: date | None = None) -> bool:
+    """Learn from how a question this report answered went: it ran, the user picked it from the
+    choices, or marked it helpful / not helpful. Only topic words are kept (no option values or dates)."""
+    word_weight, question_weight = SIGNALS[signal]
+    key, words = topic_key(question, action, terms, today)
+    if not words:
+        return False
+    learned = copy.deepcopy(action.learned or {})
+    phrases = learned.setdefault("phrases", {})
+    for word in words[:12]:
+        if word in phrases or len(phrases) < _MAX_PHRASES:
+            phrases[word] = max(-6.0, min(20.0, round(phrases.get(word, 0.0) + word_weight, 2)))
+    learned["phrases"] = {w: s for w, s in phrases.items() if s != 0}
+    questions = learned.setdefault("questions", {})
+    if key in questions or len(questions) < _MAX_QUESTIONS:
+        questions[key] = -1 if question_weight is None else max(questions.get(key, 0), 0) + question_weight
+    if signal == "ran":
+        learned["runs"] = learned.get("runs", 0) + 1
+    action.learned = learned
+    return True
+
+
+def forget_questions(action) -> None:
+    learned = copy.deepcopy(action.learned or {})
+    for key in ("phrases", "questions", "runs"):
+        learned.pop(key, None)
+    action.learned = learned
 
 
 # ---------- filling options and building the call ---------------------------------------------------
@@ -735,7 +810,9 @@ def _text_value(question: str, param: dict) -> str | None:
 
 def fill(config: dict, question: str, overrides: dict | None = None, today: date | None = None) -> dict:
     """Option values for one run of the report. Returns {"values": canonical values by option name,
-    "used": [{name, label, value, from}], "missing": [labels of required options with no value]}.
+    "used": [{name, label, value, from}], "missing": labels of options the user must still choose,
+    "needed": their names, "prefill": usual values to show for them}. An option marked "ask" that the
+    question does not set is left to the user rather than filled with its default.
     Values come from, in order: what the user typed in the options bar, the question, the default
     (the learned habit, e.g. "first day of this month"), or the fixed value the app always sends."""
     today = today or date.today()
@@ -745,7 +822,7 @@ def fill(config: dict, question: str, overrides: dict | None = None, today: date
     enums, _ = _enum_matches(question, config)
     top = re.search(r"\btop\s+(\d{1,4})\b", question, re.I)
     quoted = re.findall(r"[\"“]([^\"”]{1,120})[\"”]", question)
-    values, used, missing = {}, [], []
+    values, used, missing, needed, prefill = {}, [], [], [], {}
     overrides = overrides or {}
     for param in params:
         name, kind = param["name"], param.get("type")
@@ -776,27 +853,40 @@ def fill(config: dict, question: str, overrides: dict | None = None, today: date
                 text = quoted.pop(0) if quoted else _text_value(question, param)
                 if text:
                     value, origin = text[:200], "question"
+            if value is None and param.get("ask"):
+                # The question did not say: show the option (with its usual value) and wait for the user.
+                default = _default_value(param, today)
+                if default is not None:
+                    prefill[name] = display(param, default)
+                missing.append(param.get("label") or name)
+                needed.append(name)
+                continue
             if value is None and param.get("default"):
-                default = param["default"]
-                if kind in ("date", "month"):
-                    value = resolve_rule(default, today) or parse_value(default, param.get("format") or "")
-                    if kind == "month" and value:
-                        value = value.replace(day=1)
-                elif kind == "year":
-                    value = date(int(default), 1, 1) if re.fullmatch(r"(19|20)\d{2}", default) else None
-                else:
-                    value = default
+                value = _default_value(param, today)
                 origin = "default" if value is not None else ""
         if value is None:
             if param.get("required"):
                 missing.append(param.get("label") or name)
+                needed.append(name)
             continue
         values[name] = value
         if not param.get("fixed"):
             shown = display(param, value)
             used.append({"name": name, "label": param.get("label") or name, "value": shown, "from": origin,
                          "text": choice_label(param, shown) if kind == "enum" else shown})
-    return {"values": values, "used": used, "missing": missing}
+    return {"values": values, "used": used, "missing": missing, "needed": needed, "prefill": prefill}
+
+
+def _default_value(param: dict, today: date):
+    default, kind = param.get("default") or "", param.get("type")
+    if not default:
+        return None
+    if kind in ("date", "month"):
+        value = resolve_rule(default, today) or parse_value(default, param.get("format") or "")
+        return value.replace(day=1) if kind == "month" and value else value
+    if kind == "year":
+        return date(int(default), 1, 1) if re.fullmatch(r"(19|20)\d{2}", default) else None
+    return default
 
 
 def display(param: dict, value) -> str:
@@ -890,7 +980,7 @@ def options_form(config: dict, values: dict) -> list[dict]:
         value = values.get(param["name"])
         form.append({"name": param["name"], "label": param.get("label") or param["name"], "type": param.get("type", "text"),
                      "value": display(param, value) if value is not None else "", "required": bool(param.get("required")),
-                     "choices": (param.get("choices") or [])[:200] if param.get("type") == "enum" else []})
+                     "choices": (param.get("choices") or [])[:500] if param.get("type") == "enum" else []})
     return form
 
 
@@ -967,4 +1057,8 @@ def summary(action) -> dict:
             "layout": {"title": layout.get("title", ""), "headers": layout.get("headers", [])},
             "pages": [p for p, _ in sorted((learned.get("pages") or {}).items(), key=lambda item: -item[1])[:3]],
             "roles": sorted(learned.get("roles") or {}),
-            "row_counts": learned.get("row_counts", [])[-5:]}
+            "row_counts": learned.get("row_counts", [])[-5:],
+            "phrases": [w for w, s in sorted((learned.get("phrases") or {}).items(), key=lambda item: -item[1]) if s > 0][:15],
+            "questions": sum(1 for n in (learned.get("questions") or {}).values() if n > 0),
+            "rejected": sum(1 for n in (learned.get("questions") or {}).values() if n < 0),
+            "runs": learned.get("runs", 0)}

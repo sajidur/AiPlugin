@@ -23,7 +23,7 @@ const COMPLETENESS: [Rules["completeness"], string, string][] = [
 async function call(api: string, token: string, path: string, method = "GET", body?: unknown) {
   const res = await fetch(`${api}${path}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) throw new Error("The demo token expired. Generate a new one.");
+  if (res.status === 401) throw new Error("Your session ended. Sign in again.");
   if (!res.ok) {
     const detail = Array.isArray(data.detail) ? data.detail.map((d: any) => `${(d.loc || []).slice(1).join(" › ")}: ${d.msg}`).join("; ") : data.detail;
     throw new Error(detail || `Request failed (${res.status})`);
@@ -46,7 +46,7 @@ function useSchema(sources: any[]) {
 }
 
 function NeedToken({ onToken, what }: { onToken: () => void; what: string }) {
-  return <div className="empty-panel"><KeyRound/><b>Admin token required</b><span>{what} are admin settings. Generate a 10-minute demo admin token to continue.</span><button className="primary-btn" onClick={onToken}><KeyRound size={15}/> Generate demo token</button></div>;
+  return <div className="empty-panel"><KeyRound/><b>Sign in required</b><span>{what} are admin settings.</span><button className="primary-btn" onClick={onToken}><KeyRound size={15}/> Sign in</button></div>;
 }
 
 const lines = (text: string) => text.split(/[\n,]/).map(s => s.trim()).filter(Boolean);

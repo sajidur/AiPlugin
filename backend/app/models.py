@@ -58,6 +58,21 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class WorkspaceKey(Base):
+    """A server key the host app's backend uses to mint user tokens (POST /api/tokens with X-Api-Key).
+    Only a SHA-256 hash is stored; the key itself is shown once when created."""
+    __tablename__ = "workspace_keys"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    prefix: Mapped[str] = mapped_column(String(16), index=True, nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(160), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
 class SearchLog(Base):
     """One search: the question, the plan that answered it and how it went. Repeated questions reuse a
     working plan, and similar past successes are shown to the model. Result rows are never stored."""

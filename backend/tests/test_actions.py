@@ -14,6 +14,8 @@ from pathlib import Path
 
 _DB = Path(tempfile.mkdtemp()) / "actions-test.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{_DB.as_posix()}"
+os.environ["APP_ENV"] = "development"
+os.environ["ADMIN_API_KEY"] = ""  # development sign-in needs no key
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -21,6 +23,7 @@ from app import actions, main, models  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 
 client = TestClient(main.app)
+main.log.setLevel("WARNING")  # no access-log line per test request
 TODAY = date.today()
 ROUTE = "/api/reports/sales-summary"
 API_CALLS: list[dict] = []
@@ -43,8 +46,11 @@ def token(workspace: str, roles: list[str], user: str = "") -> dict:
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
+ADMIN = {"Authorization": "Bearer " + client.post("/api/admin/session", json={}).json()["access_token"]}
+
+
 def new_workspace(name: str) -> str:
-    return client.post("/api/workspaces", json={"name": name}).json()["public_id"]
+    return client.post("/api/workspaces", json={"name": name}, headers=ADMIN).json()["public_id"]
 
 
 def observation(branch: str = "1", start: date | None = None, end: date | None = None, **extra) -> dict:
@@ -122,6 +128,7 @@ def test_observe_learns_options_and_layout():
     assert set(params) == {"branch", "from", "to", "pageSize", "__RequestVerificationToken"}, params.keys()
     assert params["branch"]["type"] == "enum" and params["branch"]["label"] == "Branch"
     assert params["branch"]["choices"][1] == ["2", "Chattogram"] and params["branch"]["default"] == "1"
+    assert params["branch"]["ask"] and not params["from"]["ask"]  # two of three: a habit, but not strong enough
     assert params["from"]["type"] == "date" and params["from"]["role"] == "start" and params["from"]["format"] == "YYYY-MM-DD"
     assert params["from"]["default"] in ("start_of_month", "today"), params["from"]
     assert params["to"]["role"] == "end" and params["to"]["default"] == "today"
@@ -200,8 +207,8 @@ def test_roles_server_mode_and_rules():
     assert search(ws, ["staff"], "sales summary for Dhaka").status_code == 403  # not offered to staff
     assert search(ws, ["manager"], "sales summary for Dhaka").json()["action"] == "call"
 
-    source = client.post(f"/api/workspaces/{ws}/sources", json={"name": "ERP API", "kind": "api",
-                                                                "config": {"base_url": "http://localhost:9"}}).json()
+    source = client.post(f"/api/workspaces/{ws}/sources", headers=ADMIN, json={
+        "name": "ERP API", "kind": "api", "config": {"base_url": "http://localhost:9"}}).json()
     rejected = client.put(f"/api/workspaces/{ws}/actions/{action['id']}", headers=token(ws, ["admin"]),
                           json={**{k: action["config"][k] for k in ("params", "fields", "rows_path", "keywords")},
                                 "status": "approved", "name": "Sales Summary", "mode": "server", "source_id": None})
@@ -209,7 +216,8 @@ def test_roles_server_mode_and_rules():
     approve(ws, action, mode="server", source_id=source["id"], roles=[])
     # Server mode calls with the source's credential, so the user's policy must grant that source
     assert search(ws, ["manager"], "sales summary for Dhaka").status_code == 403
-    client.post(f"/api/workspaces/{ws}/policies", json={"role": "manager", "allowed_source_ids": [source["id"]]})
+    client.post(f"/api/workspaces/{ws}/policies", headers=ADMIN,
+                json={"role": "manager", "allowed_source_ids": [source["id"]]})
     client.put(f"/api/workspaces/{ws}/rules", headers=token(ws, ["admin"]), json={"hidden_columns": ["vat"]})
     data = search(ws, ["manager"], "sales summary for Sylhet last month").json()
     assert data["action"] == "results" and data["row_count"] == 2 and data["sources"] == ["ERP API"], data
@@ -221,6 +229,85 @@ def test_roles_server_mode_and_rules():
 
     client.put(f"/api/workspaces/{ws}/rules", headers=token(ws, ["admin"]), json={"learn_from_use": False})
     assert learn(ws, ["staff"], [observation()]) == {"accepted": 0, "learning": False}
+
+
+def actions_by_name(workspace: str) -> dict:
+    data = client.get(f"/api/workspaces/{workspace}/actions", headers=token(workspace, ["admin"])).json()
+    return {a["name"]: a for a in data["actions"]}
+
+
+def test_needed_options_are_asked():
+    ws = new_workspace("Needed")
+    learn(ws, ["staff"], [observation("1")])  # one use: no habit for the branch yet
+    action = first_action(ws)
+    params = {p["name"]: p for p in action["config"]["params"]}
+    assert params["branch"]["default"] == "" and params["branch"]["ask"], params["branch"]
+    approve(ws, action)
+
+    asked = search(ws, ["staff"], "sales summary for November 2025").json()
+    assert asked["action"] == "message" and asked["report"]["missing"] == ["branch"], asked
+    assert "choose Branch" in asked["answer"]
+    values = {o["name"]: o["value"] for o in asked["report"]["options"]}
+    assert values == {"branch": "", "from": "2025-11-01", "to": "2025-11-30"}, values
+    assert {u["name"]: u["from"] for u in asked["report"]["used"]} == {"from": "question", "to": "question"}
+    ran = search(ws, ["staff"], "sales summary for Sylhet in November 2025").json()
+    assert ran["action"] == "call" and ran["call"]["query"]["branch"] == "3"
+
+    # Asking with the usual value filled in, when the admin wants a check before every run
+    params["branch"].update(default="2", ask=True)
+    approve(ws, action, params=list(params.values()))
+    asked = search(ws, ["staff"], "sales summary this month").json()
+    assert asked["report"]["missing"] == ["branch"]
+    assert {o["name"]: o["value"] for o in asked["report"]["options"]}["branch"] == "2"
+    params["branch"]["ask"] = False
+    approve(ws, action, params=list(params.values()))
+    assert search(ws, ["staff"], "sales summary this month").json()["call"]["query"]["branch"] == "2"
+
+
+def test_which_report_and_learning_from_questions():
+    ws = new_workspace("Choices")
+    detail_layout = {**observation()["layout"], "title": "Sales Detail"}
+    learn(ws, ["staff"], [observation("1"), observation("1"), observation("1"),
+                          observation("1", route="/api/reports/sales-lines", layout=detail_layout)])
+    named = actions_by_name(ws)
+    assert set(named) == {"Sales Summary", "Sales Detail"}, named.keys()
+    for item in named.values():
+        approve(ws, item)
+    summary_id, detail_id = named["Sales Summary"]["id"], named["Sales Detail"]["id"]
+
+    # Both fit "sales for Dhaka last month" equally: the user is asked which one
+    question = "sales for Dhaka last month"
+    which = search(ws, ["staff"], question).json()
+    assert which["action"] == "message" and {c["action_id"] for c in which["choices"]} == {summary_id, detail_id}, which
+    # Naming the report is enough
+    assert search(ws, ["staff"], "sales detail for Dhaka last month").json()["call"]["path"] == "/api/reports/sales-lines"
+
+    # The user picks Sales Detail: the same question now runs it straight away
+    picked = search(ws, ["staff"], question, action_id=detail_id, picked=True).json()
+    assert picked["action"] == "call" and picked["call"]["path"] == "/api/reports/sales-lines"
+    again = search(ws, ["staff"], "Sales for Chattogram last month").json()
+    assert again["action"] == "call" and again["call"]["path"] == "/api/reports/sales-lines", again
+    assert again["call"]["query"]["branch"] == "2"
+    done = client.post(f"/api/search/{again['search_id']}/outcome", headers=token(ws, ["staff"]),
+                       json={"workspace_id": ws, "ok": True, "row_count": 4})
+    assert done.status_code == 200
+    learned = actions_by_name(ws)["Sales Detail"]["learned"]
+    assert learned["phrases"] == ["sale"] and learned["questions"] == 1 and learned["runs"] == 1, learned
+    with SessionLocal() as db:  # topic words only: no branch names or dates
+        stored = json.dumps(db.get(models.ReportAction, detail_id).learned.get("questions"))
+    assert "dhaka" not in stored.lower() and "chattogram" not in stored.lower() and "month" not in stored
+
+    # Not helpful: that question never runs Sales Detail again
+    client.post(f"/api/search/{again['search_id']}/feedback", headers=token(ws, ["staff"]),
+                json={"workspace_id": ws, "helpful": False})
+    after = search(ws, ["staff"], question).json()
+    assert after["action"] == "call" and after["call"]["path"] == ROUTE, after
+    assert actions_by_name(ws)["Sales Detail"]["learned"]["rejected"] == 1
+
+    # The admin can make it forget what it learned from questions
+    approve(ws, actions_by_name(ws)["Sales Detail"], forget_learning=True)
+    assert actions_by_name(ws)["Sales Detail"]["learned"]["questions"] == 0
+    assert search(ws, ["staff"], question).json()["choices"]
 
 
 def test_routes_and_values():

@@ -1,15 +1,18 @@
 import json
+import logging
 import secrets
 import re
 import time
-from datetime import date, datetime
+import uuid
+from collections import deque
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from urllib.parse import urlparse
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
-from sqlalchemy import func, select
+from fastapi.responses import JSONResponse, PlainTextResponse
+from sqlalchemy import func, select, text as sql_text
 from sqlalchemy.orm import Session
 from . import actions as actions_mod, knowledge, models, rules as rules_mod
 from .ai import compile_plan, humanize, plan, recognized_values
@@ -19,40 +22,318 @@ from .config import settings
 from .connectors import (call_api, discover_api, discover_database_schema, fetch_api, fetch_mysql, fetch_oracle,
                          fetch_sqlserver, normalize_api_base)
 from .db import Base, engine, get_db
-from .schemas import (ActionUpdate, DiscoveryRequest, DocumentCreate, EndpointSelection, FeedbackRequest, GlossaryTest,
-                      ObservationBatch, PageCreate, PageUpdate, PolicyCreate, SearchOutcome, SearchRequest, SearchResponse,
-                      SourceCreate, TelemetryBatch, TokenRequest, WorkspaceCreate, WorkspaceRulesBody)
-from .security import get_identity, issue_token
+from .schemas import (ActionUpdate, AdminSignIn, DiscoveryRequest, DocumentCreate, EndpointSelection, FeedbackRequest,
+                      GlossaryTest, KeyCreate, ObservationBatch, PageCreate, PageUpdate, PolicyCreate, SearchOutcome,
+                      SearchRequest, SearchResponse, SourceCreate, TelemetryBatch, TokenRequest, WorkspaceCreate,
+                      WorkspaceRulesBody)
+from .security import (KEY_PREFIX, admin_session, get_identity, hash_key, issue_admin_session, issue_token, new_server_key,
+                       same_secret)
+
+APP_VERSION = "1.0.0"
+ENVIRONMENT = "production" if settings.is_production else "development"
+if settings.is_production and settings.problems():
+    # Fail fast: an unsafe production configuration never starts serving.
+    raise RuntimeError("QueryPilot will not start in production until these are fixed:\n- " + "\n- ".join(settings.problems()))
+
+log = logging.getLogger("querypilot")
+if not log.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(message)s"))
+    log.addHandler(_handler)
+    log.setLevel(logging.INFO)
+    log.propagate = False
+
+
+def log_event(event: str, level: int = logging.INFO, **fields) -> None:
+    """One line per event: JSON for log collectors (LOG_FORMAT=json, the default), or plain text."""
+    record_fields = {"ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "event": event, **fields}
+    if settings.log_format == "text":
+        log.log(level, " ".join(f"{k}={v}" for k, v in record_fields.items()))
+    else:
+        log.log(level, json.dumps(record_fields, default=str))
+
 
 models.Base.metadata.create_all(bind=engine)
-app = FastAPI(title="QueryPilot API", version="0.1.0", description="Standalone AI search and reporting plugin")
+app = FastAPI(title="QueryPilot API", version=APP_VERSION, description="Standalone AI search and reporting plugin",
+              docs_url="/docs" if settings.api_docs else None, redoc_url=None,
+              openapi_url="/openapi.json" if settings.api_docs else None)
 origins = [origin.strip() for origin in settings.backend_cors_origins.split(",") if origin.strip()]
+
+
+class RateLimiter:
+    """Sliding one-minute windows kept in memory (one process). Behind several instances, add limits at
+    the gateway as well."""
+
+    def __init__(self) -> None:
+        self.hits: dict[str, deque] = {}
+
+    def allow(self, key: str, limit: int, now: float) -> tuple[bool, int]:
+        if limit <= 0:
+            return True, 0
+        window = self.hits.get(key)
+        if window is None:
+            if len(self.hits) > 50_000:
+                for stale in [k for k, w in self.hits.items() if not w or now - w[-1] >= 60]:
+                    del self.hits[stale]
+            window = self.hits[key] = deque()
+        while window and now - window[0] >= 60:
+            window.popleft()
+        if len(window) >= limit:
+            return False, max(1, int(60 - (now - window[0])) + 1)
+        window.append(now)
+        return True, 0
+
+
+limiter = RateLimiter()
+_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,80}$")
+
+
+def _client_address(request: Request) -> str:
+    if settings.trust_proxy:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()[:64]
+    return request.client.host if request.client else "unknown"
+
+
+def _rate_limit(path: str, method: str) -> tuple[str, int]:
+    if path == "/api/admin/session":
+        return "sign-in", settings.rate_limit_sign_in_per_minute
+    if path == "/api/search" and method == "POST":
+        return "search", settings.rate_limit_search_per_minute
+    if path.startswith("/api/"):
+        return "api", settings.rate_limit_per_minute
+    return "", 0
+
+
+@app.middleware("http")
+async def platform_middleware(request: Request, call_next):
+    """Request ids, body size and rate limits, security headers and one access-log line per request."""
+    started = time.perf_counter()
+    incoming = request.headers.get("x-request-id", "")
+    request_id = incoming if _REQUEST_ID.match(incoming) else uuid.uuid4().hex
+    request.state.request_id = request_id
+    path, client = request.url.path, _client_address(request)
+    response = None
+    if request.method != "OPTIONS":
+        length = request.headers.get("content-length", "")
+        if length.isdigit() and int(length) > settings.max_request_bytes:
+            response = JSONResponse({"detail": "The request is too large."}, status_code=413)
+        else:
+            group, limit = _rate_limit(path, request.method)
+            if group:
+                bearer = request.headers.get("authorization", "")
+                who = "t:" + hash_key(bearer)[:24] if bearer and group != "sign-in" else "ip:" + client
+                allowed, retry = limiter.allow(f"{group}|{who}", limit, time.monotonic())
+                if not allowed:
+                    response = JSONResponse({"detail": "Too many requests. Please wait a moment and try again."},
+                                            status_code=429, headers={"Retry-After": str(retry)})
+    if response is None:
+        try:
+            response = await call_next(request)
+        except Exception:
+            log.exception("unhandled error")
+            log_event("error", logging.ERROR, request_id=request_id, method=request.method, path=path)
+            response = JSONResponse({"detail": "Something went wrong on the server.", "request_id": request_id},
+                                    status_code=500)
+    response.headers["X-Request-ID"] = request_id
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    if path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    if settings.is_production:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if path not in ("/health", "/ready"):
+        log_event("request", request_id=request_id, method=request.method, path=path, status=response.status_code,
+                  ms=round((time.perf_counter() - started) * 1000), client=client)
+    return response
+
+
+# Added after the platform middleware so it wraps it: 413/429 answers carry CORS headers too.
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
-                   allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type"],
-                   expose_headers=["Content-Length"])
+                   allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+                   allow_headers=["Authorization", "Content-Type", "X-Api-Key", "X-Request-ID"],
+                   expose_headers=["Content-Length", "X-Request-ID", "Retry-After"])
 
 
 @app.get("/")
 def root():
-    return {"name": "AiPlugin", "status": "running", "docs": "/docs", "health": "/health"}
+    return {"name": "QueryPilot", "status": "running", "version": APP_VERSION,
+            "docs": "/docs" if settings.api_docs else None, "health": "/health", "ready": "/ready"}
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "ai": "ollama", "database": "sqlite" if settings.database_url.startswith("sqlite") else "mysql",
-            "sql_planner": "structured-v6", "navigation": True, "learning": settings.search_learning_enabled}
+    """Liveness: the process is up."""
+    return {"status": "ok", "version": APP_VERSION, "environment": ENVIRONMENT, "ai": "ollama",
+            "database": engine.dialect.name, "sql_planner": "structured-v6", "navigation": True,
+            "learning": settings.search_learning_enabled}
+
+
+@app.get("/ready")
+def ready():
+    """Readiness: the database answers. Load balancers should send traffic only when this is 200."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(sql_text("SELECT 1"))
+    except Exception:
+        return JSONResponse({"status": "unavailable", "database": False}, status_code=503)
+    return {"status": "ready", "database": True}
+
+
+# Administrators ------------------------------------------------------------------------------
+
+def _require_platform_admin(request: Request) -> dict:
+    session = admin_session(request)
+    if not session:
+        raise HTTPException(401, "Sign in to the dashboard as an administrator.")
+    request.state.actor = session.get("sub") or "platform-admin"
+    return session
+
+
+def _require_admin(request: Request, public_id: str) -> dict:
+    """A signed-in platform administrator, or a user token for this workspace with the admin role."""
+    session = admin_session(request)
+    if session:
+        request.state.actor = session.get("sub") or "platform-admin"
+        return session
+    identity = get_identity(request)
+    if identity.get("workspace") != public_id or "admin" not in (identity.get("roles") or []):
+        raise HTTPException(403, "An admin token for this workspace is required")
+    request.state.actor = identity.get("sub") or "admin"
+    return identity
+
+
+def _require_any_admin(request: Request) -> None:
+    session = admin_session(request)
+    if session:
+        request.state.actor = session.get("sub") or "platform-admin"
+        return
+    identity = get_identity(request)
+    if "admin" not in (identity.get("roles") or []):
+        raise HTTPException(403, "An admin token is required")
+    request.state.actor = identity.get("sub") or "admin"
+
+
+def _actor(request: Request) -> str:
+    return str(getattr(request.state, "actor", "") or "unknown")[:160]
+
+
+def _audit(db: Session, workspace_id: int, request: Request, action: str, detail: dict | None = None) -> None:
+    db.add(models.AuditEvent(workspace_id=workspace_id, actor_id=_actor(request), action=action[:80], detail=detail or {}))
+
+
+@app.get("/api/admin/status")
+def admin_status():
+    """What the dashboard needs before signing in. Holds no secrets and no configuration details."""
+    return {"version": APP_VERSION, "environment": ENVIRONMENT, "sign_in": "open" if settings.open_sign_in else "key"}
+
+
+@app.post("/api/admin/session")
+def admin_sign_in(body: AdminSignIn, request: Request):
+    """Sign in to the dashboard with ADMIN_API_KEY. In development with no key set, no key is needed."""
+    if not settings.open_sign_in and not same_secret(body.key.strip(), settings.admin_api_key):
+        log_event("admin.sign_in_refused", logging.WARNING, client=_client_address(request),
+                  request_id=getattr(request.state, "request_id", ""))
+        raise HTTPException(401, "That admin key is not correct.")
+    log_event("admin.sign_in", client=_client_address(request), request_id=getattr(request.state, "request_id", ""))
+    return {"access_token": issue_admin_session("platform-admin"), "token_type": "bearer",
+            "expires_in": settings.admin_session_minutes * 60, "environment": ENVIRONMENT}
+
+
+@app.get("/api/admin/checks")
+def admin_checks(request: Request):
+    """The deployment checklist for the dashboard: what blocks production and what is advised."""
+    _require_platform_admin(request)
+    return {"version": APP_VERSION, "environment": ENVIRONMENT, "sign_in": "open" if settings.open_sign_in else "key",
+            "problems": settings.problems(), "advice": settings.advice(), "api_docs": settings.api_docs,
+            "database": engine.dialect.name, "token_minutes": settings.embed_token_minutes,
+            "rate_limits": {"api": settings.rate_limit_per_minute, "search": settings.rate_limit_search_per_minute,
+                            "sign_in": settings.rate_limit_sign_in_per_minute}}
+
+
+def _new_key(db: Session, workspace: models.Workspace, name: str, request: Request) -> tuple[models.WorkspaceKey, str]:
+    key, prefix, digest = new_server_key()
+    row = models.WorkspaceKey(workspace_id=workspace.id, name=name.strip()[:120], prefix=prefix, key_hash=digest,
+                              created_by=_actor(request))
+    db.add(row)
+    return row, key
+
+
+def _key_item(row: models.WorkspaceKey) -> dict:
+    return {"id": row.id, "name": row.name, "prefix": row.prefix,
+            "created_at": row.created_at.isoformat() if row.created_at else None, "created_by": row.created_by,
+            "last_used_at": row.last_used_at.isoformat() if row.last_used_at else None,
+            "revoked": row.revoked_at is not None}
 
 
 @app.post("/api/workspaces")
-def create_workspace(body: WorkspaceCreate, db: Session = Depends(get_db)):
+def create_workspace(body: WorkspaceCreate, request: Request, db: Session = Depends(get_db)):
+    """A new workspace, with its first server key (shown once) for the host app's token route."""
+    _require_platform_admin(request)
     workspace = models.Workspace(name=body.name, public_id=secrets.token_urlsafe(18))
-    db.add(workspace); db.commit(); db.refresh(workspace)
-    return {"id": workspace.id, "name": workspace.name, "public_id": workspace.public_id}
+    db.add(workspace); db.flush()
+    _, key = _new_key(db, workspace, "Default", request)
+    _audit(db, workspace.id, request, "workspace.create", {"name": workspace.name})
+    db.commit(); db.refresh(workspace)
+    return {"id": workspace.id, "name": workspace.name, "public_id": workspace.public_id, "server_key": key}
 
 
 @app.get("/api/workspaces")
-def list_workspaces(db: Session = Depends(get_db)):
+def list_workspaces(request: Request, db: Session = Depends(get_db)):
+    _require_platform_admin(request)
     return [{"id": w.id, "name": w.name, "public_id": w.public_id} for w in db.scalars(select(models.Workspace)).all()]
+
+
+@app.get("/api/workspaces/{public_id}/keys")
+def list_keys(public_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    rows = db.scalars(select(models.WorkspaceKey).where(models.WorkspaceKey.workspace_id == workspace.id)
+                      .order_by(models.WorkspaceKey.id.desc())).all()
+    return [_key_item(r) for r in rows]
+
+
+@app.post("/api/workspaces/{public_id}/keys")
+def create_key(public_id: str, body: KeyCreate, request: Request, db: Session = Depends(get_db)):
+    """A new server key. The response is the only time the key itself is shown; only its hash is stored."""
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    active = db.scalar(select(func.count()).select_from(models.WorkspaceKey).where(
+        models.WorkspaceKey.workspace_id == workspace.id, models.WorkspaceKey.revoked_at.is_(None))) or 0
+    if active >= 20:
+        raise HTTPException(422, "A workspace can have at most 20 active server keys. Revoke one first.")
+    row, key = _new_key(db, workspace, body.name, request)
+    db.flush()
+    _audit(db, workspace.id, request, "key.create", {"id": row.id, "name": row.name, "prefix": row.prefix})
+    db.commit(); db.refresh(row)
+    return {**_key_item(row), "key": key}
+
+
+@app.delete("/api/workspaces/{public_id}/keys/{key_id}")
+def revoke_key(public_id: str, key_id: int, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    row = db.get(models.WorkspaceKey, key_id)
+    if not row or row.workspace_id != workspace.id:
+        raise HTTPException(404, "Server key not found")
+    if row.revoked_at is None:
+        row.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        _audit(db, workspace.id, request, "key.revoke", {"id": row.id, "name": row.name, "prefix": row.prefix})
+        db.commit()
+    return _key_item(row)
+
+
+@app.get("/api/workspaces/{public_id}/audit-events")
+def audit_events(public_id: str, request: Request, limit: int = 200, db: Session = Depends(get_db)):
+    """Who changed what: sources, policies, rules, documents, learned reports, keys."""
+    _require_admin(request, public_id)
+    workspace = workspace_or_404(db, public_id)
+    rows = db.scalars(select(models.AuditEvent).where(models.AuditEvent.workspace_id == workspace.id)
+                      .order_by(models.AuditEvent.id.desc()).limit(max(1, min(limit, 1000)))).all()
+    return [{"id": r.id, "actor": r.actor_id, "action": r.action, "detail": r.detail or {},
+             "created_at": r.created_at.isoformat() if r.created_at else None} for r in rows]
 
 
 def workspace_or_404(db: Session, public_id: str):
@@ -63,7 +344,8 @@ def workspace_or_404(db: Session, public_id: str):
 
 
 @app.post("/api/discovery/openapi")
-async def discover_openapi(body: DiscoveryRequest):
+async def discover_openapi(body: DiscoveryRequest, request: Request):
+    _require_any_admin(request)
     try:
         return await discover_api(body.base_url, body.credential)
     except Exception as exc:
@@ -71,7 +353,8 @@ async def discover_openapi(body: DiscoveryRequest):
 
 
 @app.post("/api/workspaces/{public_id}/discovered-api")
-def save_discovered_api(public_id: str, body: EndpointSelection, db: Session = Depends(get_db)):
+def save_discovered_api(public_id: str, body: EndpointSelection, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
     workspace = workspace_or_404(db, public_id)
     if len(body.endpoints) > 100:
         raise HTTPException(422, "Select at most 100 endpoints")
@@ -108,13 +391,16 @@ def save_discovered_api(public_id: str, body: EndpointSelection, db: Session = D
         db.add(models.Endpoint(source_id=source.id, name=item["name"], method=item["method"], path=item["path"],
                                 description=item["description"], response_key=item.get("response_key"),
                                 schema_info={"parameters": item["parameters"]}))
+    _audit(db, workspace.id, request, "source.create", {"id": source.id, "name": source.name, "kind": "api",
+                                                         "endpoints": len(endpoints)})
     db.commit(); db.refresh(source)
     return {"id": source.id, "name": source.name, "kind": source.kind, "enabled": source.enabled,
             "config": source.config, "endpoints": len(endpoints)}
 
 
 @app.get("/api/workspaces/{public_id}/endpoints")
-def list_endpoints(public_id: str, db: Session = Depends(get_db)):
+def list_endpoints(public_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
     workspace = workspace_or_404(db, public_id)
     sources = db.scalars(select(models.DataSource).where(models.DataSource.workspace_id == workspace.id)).all()
     ids = [s.id for s in sources]
@@ -149,8 +435,9 @@ def ingest_telemetry(body: TelemetryBatch, request: Request, db: Session = Depen
 
 
 @app.get("/api/workspaces/{public_id}/observed-endpoints")
-def observed_endpoints(public_id: str, db: Session = Depends(get_db)):
+def observed_endpoints(public_id: str, request: Request, db: Session = Depends(get_db)):
     """Return route/method metadata learned from frontend requests; never includes headers or bodies."""
+    _require_admin(request, public_id)
     workspace = workspace_or_404(db, public_id)
     records = db.scalars(select(models.TelemetryRecord).where(
         models.TelemetryRecord.workspace_id == workspace.id,
@@ -175,7 +462,8 @@ def observed_endpoints(public_id: str, db: Session = Depends(get_db)):
 
 
 @app.post("/api/workspaces/{public_id}/sources")
-def create_source(public_id: str, body: SourceCreate, db: Session = Depends(get_db)):
+def create_source(public_id: str, body: SourceCreate, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
     workspace = workspace_or_404(db, public_id)
     if body.kind == "api":
         from .connectors import validate_public_http_url
@@ -188,19 +476,23 @@ def create_source(public_id: str, body: SourceCreate, db: Session = Depends(get_
     encrypted = Fernet(settings.effective_credential_key.encode()).encrypt(body.credential.encode()).decode() if body.credential else None
     source = models.DataSource(workspace_id=workspace.id, name=body.name, kind=body.kind,
                                config=body.config, secret_ciphertext=encrypted)
-    db.add(source); db.commit(); db.refresh(source)
+    db.add(source); db.flush()
+    _audit(db, workspace.id, request, "source.create", {"id": source.id, "name": source.name, "kind": source.kind})
+    db.commit(); db.refresh(source)
     return {"id": source.id, "name": source.name, "kind": source.kind, "config": source.config, "enabled": source.enabled}
 
 
 @app.get("/api/workspaces/{public_id}/sources")
-def list_sources(public_id: str, db: Session = Depends(get_db)):
+def list_sources(public_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
     workspace = workspace_or_404(db, public_id)
     rows = db.scalars(select(models.DataSource).where(models.DataSource.workspace_id == workspace.id)).all()
     return [{"id": r.id, "name": r.name, "kind": r.kind, "config": r.config, "enabled": r.enabled} for r in rows]
 
 
 @app.put("/api/workspaces/{public_id}/sources/{source_id}")
-def update_source(public_id: str, source_id: int, body: SourceCreate, db: Session = Depends(get_db)):
+def update_source(public_id: str, source_id: int, body: SourceCreate, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
     workspace = workspace_or_404(db, public_id)
     source = db.scalar(select(models.DataSource).where(
         models.DataSource.id == source_id, models.DataSource.workspace_id == workspace.id))
@@ -220,12 +512,15 @@ def update_source(public_id: str, source_id: int, body: SourceCreate, db: Sessio
     source.name = body.name
     source.kind = body.kind
     source.config = body.config
+    _audit(db, workspace.id, request, "source.update", {"id": source.id, "name": source.name, "kind": source.kind,
+                                                         "credential_changed": bool(body.credential)})
     db.commit(); db.refresh(source)
     return {"id": source.id, "name": source.name, "kind": source.kind, "config": source.config, "enabled": source.enabled}
 
 
 @app.post("/api/workspaces/{public_id}/policies")
-def upsert_policy(public_id: str, body: PolicyCreate, db: Session = Depends(get_db)):
+def upsert_policy(public_id: str, body: PolicyCreate, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
     workspace = workspace_or_404(db, public_id)
     policy = db.scalar(select(models.Policy).where(models.Policy.workspace_id == workspace.id, models.Policy.role == body.role))
     if not policy:
@@ -234,16 +529,45 @@ def upsert_policy(public_id: str, body: PolicyCreate, db: Session = Depends(get_
     policy.allowed_reports = body.allowed_reports
     policy.row_filter = body.row_filter
     policy.user_attribute_rules = body.user_attribute_rules
+    _audit(db, workspace.id, request, "policy.update", {"role": policy.role, "sources": policy.allowed_source_ids,
+                                                         "reports": policy.allowed_reports})
     db.commit()
     return {"role": policy.role, "allowed_source_ids": policy.allowed_source_ids,
             "allowed_reports": policy.allowed_reports, "row_filter": policy.row_filter,
             "user_attribute_rules": policy.user_attribute_rules}
 
 
+def _server_key(db: Session, key: str) -> models.WorkspaceKey | None:
+    if not key.startswith(KEY_PREFIX) or len(key) > 120:
+        return None
+    return db.scalar(select(models.WorkspaceKey).where(models.WorkspaceKey.key_hash == hash_key(key),
+                                                        models.WorkspaceKey.revoked_at.is_(None)))
+
+
 @app.post("/api/tokens")
-def create_token(body: TokenRequest):
-    # For demo/admin bootstrapping only. Production should use a separately protected host-app signer.
-    return {"access_token": issue_token(body.workspace_id, body.user_id, body.roles, body.attributes, body.api_tokens), "token_type": "bearer", "expires_in": 600}
+def create_token(body: TokenRequest, request: Request, db: Session = Depends(get_db)):
+    """A short-lived user token for the widget. The host app's backend calls this with the workspace's
+    server key in X-Api-Key, after signing the user in its own way. A signed-in platform admin may also
+    call it (the dashboard's test token). In development with no ADMIN_API_KEY set, no key is needed."""
+    api_key = request.headers.get("x-api-key", "").strip()
+    if api_key:
+        key = _server_key(db, api_key)
+        workspace = db.get(models.Workspace, key.workspace_id) if key else None
+        if not key or not workspace or workspace.public_id != body.workspace_id:
+            raise HTTPException(401, "That server key is not valid for this workspace.")
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        if key.last_used_at is None or (now - key.last_used_at).total_seconds() > 300:
+            key.last_used_at = now
+            db.commit()
+    elif admin_session(request):
+        workspace_or_404(db, body.workspace_id)
+    elif settings.open_sign_in:
+        workspace_or_404(db, body.workspace_id)
+    else:
+        raise HTTPException(401, "Send the workspace's server key in the X-Api-Key header "
+                                 "(create one on the dashboard's Security tab).")
+    return {"access_token": issue_token(body.workspace_id, body.user_id, body.roles, body.attributes, body.api_tokens),
+            "token_type": "bearer", "expires_in": settings.embed_token_minutes * 60}
 
 
 def decrypt_credential(ciphertext: str | None) -> str | None:
@@ -544,17 +868,31 @@ async def _answer_with_action(db: Session, workspace: models.Workspace, body: Se
     approved = db.scalars(select(models.ReportAction).where(models.ReportAction.workspace_id == workspace.id,
                                                             models.ReportAction.status == "approved")).all()
     usable = [a for a in approved if _action_usable(a, roles, allowed_ids)]
+    if body.action_id is None and not usable:
+        return None
+    terms = knowledge.match_terms(body.question, _workspace_terms(db, workspace.id))
     if body.action_id is not None:
         action = next((a for a in usable if a.id == body.action_id), None)
         if not action:
             raise HTTPException(404, "This report is not available to you.")
+        if body.picked and actions_mod.reinforce(action, body.question, "picked", terms):
+            db.commit()  # the user said which report the question means: remember it
     else:
-        if not usable:
+        ranked = actions_mod.rank(body.question, usable, terms)
+        if not ranked:
             return None
-        terms = knowledge.match_terms(body.question, _workspace_terms(db, workspace.id))
-        action, _score = actions_mod.match(body.question, usable, terms)
-        if not action:
-            return None
+        action, score, sure = ranked[0]
+        close = [item[0] for item in ranked[1:4] if item[1] >= score - 0.05]
+        if close and not sure:  # two reports fit equally well: ask instead of guessing
+            options = [action, *close]
+            record(db, workspace.id, identity["sub"], body.question, source_id=None, plan=None, sql=None,
+                   status="blocked", error="asked which report", row_count=None, duration_ms=elapsed(),
+                   planner="action", page_path=page_path)
+            return SearchResponse(answer="More than one report fits your question. Which one do you mean?",
+                                  action="message", planner="action", duration_ms=elapsed(),
+                                  choices=[{"action_id": a.id, "name": a.name or "Report",
+                                            "description": (actions_mod.effective_config(a).get("description") or "")[:200]}
+                                           for a in options])
     config = actions_mod.effective_config(action)
     name = action.name or "Report"
     server = action.mode == "server"
@@ -565,20 +903,23 @@ async def _answer_with_action(db: Session, workspace: models.Workspace, body: Se
                       status=status, error=error, row_count=row_count, duration_ms=elapsed(), planner="action",
                       page_path=page_path)
 
-    def ask_for_options(answer: str, entered: dict | None = None) -> SearchResponse:
+    def ask_for_options(answer: str, entered: dict | None = None, used: list | None = None,
+                        needed: list | None = None) -> SearchResponse:
         form = actions_mod.options_form(config, {})
         for item in form:
             item["value"] = (entered or {}).get(item["name"], item["value"])
         log("blocked", answer[:240])
         return SearchResponse(answer=answer, action="message", planner="action", duration_ms=elapsed(),
-                              report={"action_id": action.id, "name": name, "options": form, "used": []})
+                              report={"action_id": action.id, "name": name, "options": form, "used": used or [],
+                                      "missing": needed or []})
 
     try:
         filled = actions_mod.fill(config, body.question, body.arguments)
         if filled["missing"]:
-            entered = {**(body.arguments or {}), **{item["name"]: item["value"] for item in filled["used"]}}
+            entered = {**filled["prefill"], **(body.arguments or {}),
+                       **{item["name"]: item["value"] for item in filled["used"]}}
             return ask_for_options(f"To run {name}, choose {', '.join(filled['missing'])} below, then press Run.",
-                                   entered)
+                                   entered, filled["used"], filled["needed"])
         call = actions_mod.build_call(action, config, filled["values"])
     except actions_mod.OptionError as exc:
         return ask_for_options(str(exc), body.arguments)
@@ -616,6 +957,7 @@ async def _answer_with_action(db: Session, workspace: models.Workspace, body: Se
     if len(rows) > rules["max_rows"]:
         rows = rows[:rules["max_rows"]]
         warnings.append(f"Showing the first {rules['max_rows']} rows, the most your administrator allows.")
+    actions_mod.reinforce(action, body.question, "ran", terms)
     return SearchResponse(**common, action="results", rows=rows, row_count=len(rows), sources=[source.name],
                           warnings=warnings, duration_ms=elapsed(), search_id=log("ok", row_count=len(rows), arguments=arguments))
 
@@ -660,6 +1002,16 @@ def _cached_metadata(db: Session, workspace_id: int) -> list[dict]:
     return metadata
 
 
+def _learn_from(db: Session, workspace: models.Workspace, entry: models.SearchLog, signal: str) -> None:
+    """Teach the learned report that answered a search how it went (ran, helpful, not helpful)."""
+    if entry.planner != "action" or not isinstance(entry.plan, dict) or not entry.plan.get("action_id"):
+        return
+    action = db.get(models.ReportAction, entry.plan["action_id"])
+    if action and action.workspace_id == workspace.id:
+        actions_mod.reinforce(action, entry.question, signal,
+                              knowledge.match_terms(entry.question, _workspace_terms(db, workspace.id)))
+
+
 @app.post("/api/search/{search_id}/feedback")
 def search_feedback(search_id: int, body: FeedbackRequest, request: Request, db: Session = Depends(get_db)):
     """Thumbs up/down from the user who ran the search; a thumbs-down stops that plan being reused."""
@@ -670,7 +1022,9 @@ def search_feedback(search_id: int, body: FeedbackRequest, request: Request, db:
     entry = db.get(models.SearchLog, search_id)
     if not entry or entry.workspace_id != workspace.id or entry.actor_id != identity.get("sub"):
         raise HTTPException(404, "Search not found")
-    entry.feedback = 1 if body.helpful else -1
+    previous, entry.feedback = entry.feedback, 1 if body.helpful else -1
+    if entry.feedback != previous:
+        _learn_from(db, workspace, entry, "helpful" if body.helpful else "not_helpful")
     db.commit()
     return {"search_id": entry.id, "feedback": entry.feedback}
 
@@ -689,14 +1043,10 @@ def search_outcome(search_id: int, body: SearchOutcome, request: Request, db: Se
     entry.status = "ok" if body.ok else "error"
     entry.row_count = body.row_count if body.ok else None
     entry.error = None if body.ok else (body.error or "the host app refused the call")[:500]
+    if body.ok:
+        _learn_from(db, workspace, entry, "ran")
     db.commit()
     return {"search_id": entry.id, "status": entry.status}
-
-
-def _require_admin(request: Request, public_id: str) -> None:
-    identity = get_identity(request)
-    if identity.get("workspace") != public_id or "admin" not in (identity.get("roles") or []):
-        raise HTTPException(403, "An admin token for this workspace is required")
 
 
 @app.get("/api/workspaces/{public_id}/search-history")
@@ -750,8 +1100,9 @@ def _page_item(page_row: models.AppPage) -> dict:
 
 
 @app.get("/api/workspaces/{public_id}/pages")
-def list_pages(public_id: str, db: Session = Depends(get_db)):
+def list_pages(public_id: str, request: Request, db: Session = Depends(get_db)):
     """Host-app pages learned from menus (or added by an admin) that "open … page" can navigate to."""
+    _require_admin(request, public_id)
     workspace = workspace_or_404(db, public_id)
     rows = db.scalars(select(models.AppPage).where(models.AppPage.workspace_id == workspace.id)
                       .order_by(models.AppPage.label)).all()
@@ -790,7 +1141,8 @@ def update_page(public_id: str, page_id: int, body: PageUpdate, request: Request
 
 
 @app.get("/api/workspaces/{public_id}/policies")
-def list_policies(public_id: str, db: Session = Depends(get_db)):
+def list_policies(public_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_admin(request, public_id)
     workspace = workspace_or_404(db, public_id)
     policies = db.scalars(select(models.Policy).where(models.Policy.workspace_id == workspace.id)).all()
     return [{"role": p.role, "allowed_source_ids": p.allowed_source_ids,
@@ -837,7 +1189,7 @@ def put_rules(public_id: str, body: WorkspaceRulesBody, request: Request, db: Se
     _require_admin(request, public_id)
     workspace = workspace_or_404(db, public_id)
     rules = rules_mod.save(db, workspace.id, body)
-    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=get_identity(request)["sub"], action="rules.update",
+    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=_actor(request), action="rules.update",
                              detail={"completeness": rules["completeness"], "max_rows": rules["max_rows"]}))
     db.commit()
     return {"rules": rules, "problems": _rule_problems(rules, _cached_metadata(db, workspace.id))}
@@ -878,7 +1230,7 @@ def add_document(public_id: str, body: DocumentCreate, request: Request, db: Ses
     document = models.KnowledgeDocument(workspace_id=workspace.id, name=body.name.strip(), content=body.content,
                                         terms=terms)
     db.add(document)
-    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=get_identity(request)["sub"], action="document.add",
+    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=_actor(request), action="document.add",
                              detail={"name": body.name[:120], "terms": len(terms)}))
     db.commit(); db.refresh(document)
     return _document_item(document)
@@ -904,7 +1256,7 @@ def delete_document(public_id: str, document_id: int, request: Request, db: Sess
     if not document or document.workspace_id != workspace.id:
         raise HTTPException(404, "Document not found")
     db.delete(document)
-    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=get_identity(request)["sub"], action="document.delete",
+    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=_actor(request), action="document.delete",
                              detail={"name": document.name[:120]}))
     db.commit()
     return {"deleted": document_id}
@@ -998,8 +1350,11 @@ def update_action(public_id: str, action_id: int, body: ActionUpdate, request: R
     action.config = {"params": [p.model_dump() for p in body.params], "fields": [f.model_dump() for f in body.fields],
                      "rows_path": body.rows_path, "roles": body.roles, "keywords": body.keywords,
                      "description": body.description}
-    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=get_identity(request)["sub"], action="report.update",
-                             detail={"id": action.id, "status": action.status, "mode": action.mode}))
+    if body.forget_learning:
+        actions_mod.forget_questions(action)
+    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=_actor(request), action="report.update",
+                             detail={"id": action.id, "status": action.status, "mode": action.mode,
+                                     "forgot_questions": body.forget_learning}))
     db.commit()
     return _action_item(action)
 
@@ -1010,7 +1365,7 @@ def delete_action(public_id: str, action_id: int, request: Request, db: Session 
     workspace = workspace_or_404(db, public_id)
     action = _action_or_404(db, workspace, action_id)
     db.delete(action)
-    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=get_identity(request)["sub"], action="report.delete",
+    db.add(models.AuditEvent(workspace_id=workspace.id, actor_id=_actor(request), action="report.delete",
                              detail={"id": action_id, "name": action.name[:120]}))
     db.commit()
     return {"deleted": action_id}
@@ -1024,15 +1379,19 @@ def test_actions(public_id: str, body: GlossaryTest, request: Request, db: Sessi
     candidates = db.scalars(select(models.ReportAction).where(models.ReportAction.workspace_id == workspace.id,
                                                               models.ReportAction.status != "ignored")).all()
     terms = knowledge.match_terms(body.question, _workspace_terms(db, workspace.id))
-    action, score = actions_mod.match(body.question, candidates, terms)
-    if not action:
+    ranked = actions_mod.rank(body.question, candidates, terms)
+    if not ranked:
         return {"action": None}
+    action, score, sure = ranked[0]
+    close = [item for item in ranked[1:4] if item[1] >= score - 0.05]
     config = actions_mod.effective_config(action)
     try:
         filled = actions_mod.fill(config, body.question)
         call = None if filled["missing"] else actions_mod.build_call(action, config, filled["values"])
     except actions_mod.OptionError as exc:
-        filled, call = {"used": [], "missing": [str(exc)]}, None
-    return {"action": {"id": action.id, "name": action.name, "status": action.status}, "score": score,
-            "used": filled["used"], "missing": filled["missing"],
+        filled, call = {"used": [], "missing": [str(exc)], "prefill": {}}, None
+    return {"action": {"id": action.id, "name": action.name, "status": action.status}, "score": score, "sure": sure,
+            "ask_which": bool(close and not sure),
+            "others": [{"id": a.id, "name": a.name, "score": s} for a, s, _ in ranked[1:4]],
+            "used": filled["used"], "missing": filled["missing"], "prefill": filled.get("prefill", {}),
             "call": {k: call[k] for k in ("method", "path", "query", "body")} if call else None}

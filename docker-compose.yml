@@ -1,6 +1,9 @@
+# One command install: copy .env.example to .env, fill in the secrets (cd backend && python -m app.manage secrets),
+# then: docker compose up -d --build. Dashboard on :3000, API on :8000, widget at :3000/embed/v1.js.
 services:
   mysql:
     image: mysql:8.4
+    restart: unless-stopped
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-querypilot}
       MYSQL_USER: ${MYSQL_USER:-querypilot}
@@ -15,24 +18,31 @@ services:
       retries: 20
   ollama:
     image: ollama/ollama:latest
+    restart: unless-stopped
     volumes: ["ollama_data:/root/.ollama"]
   backend:
     build: ./backend
+    restart: unless-stopped
     env_file: .env
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: ${COMPOSE_DATABASE_URL:-mysql+pymysql://${MYSQL_USER:-querypilot}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE:-querypilot}}
       BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:3000}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_BASE_URL: ${COMPOSE_OLLAMA_BASE_URL:-http://ollama:11434}
+      APP_ENV: ${APP_ENV:-production}
     ports: ["8000:8000"]
     depends_on:
       mysql: { condition: service_healthy }
       ollama: { condition: service_started }
   frontend:
-    build: ./frontend
-    environment:
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    build:
+      context: ./frontend
+      args:
+        # Built into the dashboard and widget bundle: the address browsers use to reach the API.
+        NEXT_PUBLIC_API_URL: ${COMPOSE_PUBLIC_API_URL:-http://localhost:8000}
+    restart: unless-stopped
     ports: ["3000:3000"]
-    depends_on: [backend]
+    depends_on:
+      backend: { condition: service_healthy }
 volumes:
   mysql_data:
   ollama_data:
