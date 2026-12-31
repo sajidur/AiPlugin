@@ -1,13 +1,18 @@
+import os
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The README starts the API from backend/, but .env lives at the project root. Without it the
 # default JWT_SECRET is used and stored source credentials can no longer be decrypted.
 _PROJECT_ENV = Path(__file__).resolve().parents[2] / ".env"
+# The Docker image keeps the secrets it creates on first start in its data volume (app/bootstrap.py).
+# Lowest priority: .env files and environment variables override it.
+_SECRETS_ENV = os.environ.get("QUERYPILOT_SECRETS_FILE", "")
+_ENV_FILES = ((Path(_SECRETS_ENV),) if _SECRETS_ENV else ()) + (_PROJECT_ENV, Path(".env"))
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=(_PROJECT_ENV, ".env"), extra="ignore")
+    model_config = SettingsConfigDict(env_file=_ENV_FILES, extra="ignore")
     database_url: str = "sqlite:///./aiplugin.db"
     jwt_secret: str = "development-only-change-this-secret-before-deploying"
     ollama_base_url: str = "http://localhost:11434"
@@ -38,6 +43,8 @@ class Settings(BaseSettings):
     # Interactive API docs at /docs. Default: on in development, off in production.
     enable_api_docs: bool | None = None
     log_format: str = "json"  # json or text
+    # Built dashboard files served at / (the all-in-one Docker image). Empty: backend/static when present.
+    static_dir: str = ""
 
     @property
     def is_production(self) -> bool:

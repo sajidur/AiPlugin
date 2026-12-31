@@ -1,0 +1,23 @@
+# Keep the build context small and free of local data and secrets (root Dockerfile).
+.git
+.github
+.claude
+.vscode
+docs
+**/node_modules
+**/.next
+**/out
+**/.venv
+**/venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/*.log
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+backend/static
+backend/tests

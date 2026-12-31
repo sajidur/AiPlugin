@@ -1,48 +1,56 @@
-# One command install: copy .env.example to .env, fill in the secrets (cd backend && python -m app.manage secrets),
-# then: docker compose up -d --build. Dashboard on :3000, API on :8000, widget at :3000/embed/v1.js.
+# QueryPilot with its AI model, in one command:
+#
+#   docker compose up -d
+#
+# Open http://localhost:8000 and sign in with the admin key from: docker compose logs querypilot
+# The first start also downloads the AI model (about 3 GB) in the background.
+#
+# Settings, all optional (shell variables or this folder's .env; the QUERYPILOT_ prefix keeps them apart
+# from the development settings in .env):
+#   QUERYPILOT_PORT             host port for the dashboard, API and widget (default 8000)
+#   QUERYPILOT_ALLOWED_ORIGINS  sites that embed the widget, comma-separated, e.g. https://erp.example.com
+#   QUERYPILOT_MODEL            Ollama model (default gemma3:4b)
+#   QUERYPILOT_IMAGE            use a published image instead of building, e.g. ghcr.io/sajidur/aiplugin:latest
+# MySQL instead of SQLite: docker compose -f docker-compose.yml -f docker-compose.mysql.yml up -d
 services:
-  mysql:
-    image: mysql:8.4
+  querypilot:
+    image: ${QUERYPILOT_IMAGE:-querypilot:local}
+    build: .
     restart: unless-stopped
+    ports: ["${QUERYPILOT_PORT:-8000}:8000"]
     environment:
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-querypilot}
-      MYSQL_USER: ${MYSQL_USER:-querypilot}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
-    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
-    volumes: ["mysql_data:/var/lib/mysql"]
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD}"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
+      BACKEND_CORS_ORIGINS: ${QUERYPILOT_ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: ${QUERYPILOT_MODEL:-gemma3:4b}
+    volumes: ["querypilot_data:/data"]
+    depends_on:
+      ollama: { condition: service_started }
+
   ollama:
     image: ollama/ollama:latest
     restart: unless-stopped
     volumes: ["ollama_data:/root/.ollama"]
-  backend:
-    build: ./backend
-    restart: unless-stopped
-    env_file: .env
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    # With an NVIDIA GPU and the NVIDIA Container Toolkit, uncomment for answers in seconds:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
+  # Downloads the model once, then exits. Later starts find it in the ollama_data volume.
+  ollama-pull:
+    image: ollama/ollama:latest
     environment:
-      DATABASE_URL: ${COMPOSE_DATABASE_URL:-mysql+pymysql://${MYSQL_USER:-querypilot}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE:-querypilot}}
-      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:3000}
-      OLLAMA_BASE_URL: ${COMPOSE_OLLAMA_BASE_URL:-http://ollama:11434}
-      APP_ENV: ${APP_ENV:-production}
-    ports: ["8000:8000"]
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["ollama", "pull", "${QUERYPILOT_MODEL:-gemma3:4b}"]
+    restart: "no"
     depends_on:
-      mysql: { condition: service_healthy }
-      ollama: { condition: service_started }
-  frontend:
-    build:
-      context: ./frontend
-      args:
-        # Built into the dashboard and widget bundle: the address browsers use to reach the API.
-        NEXT_PUBLIC_API_URL: ${COMPOSE_PUBLIC_API_URL:-http://localhost:8000}
-    restart: unless-stopped
-    ports: ["3000:3000"]
-    depends_on:
-      backend: { condition: service_healthy }
+      ollama: { condition: service_healthy }
+
 volumes:
-  mysql_data:
+  querypilot_data:
   ollama_data:

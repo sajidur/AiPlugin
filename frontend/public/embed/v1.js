@@ -1,9 +1,10 @@
 (function () {
   "use strict";
-  const VERSION = "1.7.0";
+  const VERSION = "1.7.1";
   const script = document.currentScript;
   if (!script) return;
-  const api = script.dataset.api || "http://localhost:8002";
+  // Without data-api, the API is the server this script was loaded from (the all-in-one Docker image).
+  const api = (script.dataset.api || new URL(script.src, location.href).origin).replace(/\/+$/, "");
   const workspace = script.dataset.workspace;
   const userId = script.dataset.user || "local-test-user";
   const roles = (script.dataset.roles || "admin").split(",").map(value => value.trim()).filter(Boolean);

@@ -357,7 +357,18 @@ QueryPilot runs in two modes, set with `APP_ENV`.
 3. Run `python -m app.manage check`. It exits with code 1 while production would refuse to start.
 4. Sign in to the dashboard with the admin key, create a server key on the **Security** tab, and add your app's token route.
 
-**Install with Docker.** Copy `.env.example` to `.env`, fill it in, then run `docker compose up -d --build`. This starts MySQL, Ollama, the API on port 8000 (as a non-root user, with a health check on `/ready`) and the dashboard on port 3000. The widget is served at `:3000/embed/v1.js`. `COMPOSE_PUBLIC_API_URL` is the API address browsers use, built into the dashboard. A MySQL password with `@`, `:` or `/` must be URL-encoded in the database URL; or set `COMPOSE_DATABASE_URL` directly.
+**Install with Docker.** The root `Dockerfile` builds one image with the API, the dashboard and the widget on port 8000. It runs as a non-root user with a health check on `/ready`, keeps its data in the `/data` volume and starts in production mode.
+
+- `docker compose up -d` starts it with Ollama and downloads the model.
+- `docker run -d -p 8000:8000 -v querypilot-data:/data <image>` starts QueryPilot alone.
+
+On the first start the container creates `JWT_SECRET`, `CREDENTIAL_ENCRYPTION_KEY` and `ADMIN_API_KEY` in `/data/secrets.env` (readable only by its user) and prints the admin key once. Values passed as environment variables win, so a secret manager can supply them instead.
+
+- Set `BACKEND_CORS_ORIGINS` to the sites that embed the widget.
+- Embed the widget from `https://YOUR_AIPLUGIN_HOST/embed/v1.js`. It uses the server it was loaded from as its API, so `data-api` is optional.
+- For MySQL, add `-f docker-compose.mysql.yml`.
+- `.github/workflows/docker-image.yml` publishes the image for Intel/AMD and ARM to `ghcr.io/<owner>/aiplugin` on every push to `main` and on `v*` tags, after a start-up smoke test.
+- `backend/Dockerfile` and `frontend/Dockerfile` still build the API and the dashboard as separate images, for running them as separate services.
 
 **Built in:**
 
@@ -366,7 +377,7 @@ QueryPilot runs in two modes, set with `APP_ENV`.
 - **Audit log.** `GET /api/workspaces/{id}/audit-events` records who changed sources, policies, rules, documents, learned reports and keys. Passwords and keys are never written to it.
 - **Rate limits.** Per user (bearer token), or per IP address without one: 60 searches, 600 API calls and 10 sign-in attempts a minute by default (`RATE_LIMIT_*`). Over the limit, the API answers `429` with `Retry-After`. Limits are counted in each process, so with several workers or replicas, add limits at your gateway too.
 - **Requests.** Every response carries `X-Request-ID`; send your own to trace a request across systems. Bodies over `MAX_REQUEST_BYTES` (2 MB) are refused with `413`. Unexpected errors return the request id and no internal details.
-- **Logs.** One JSON line per request (`LOG_FORMAT=json`): time, request id, method, path without the query string, status, duration and client. Questions, tokens and bodies are not logged.
+- **Logs.** One JSON line per API request, and per failed request of any kind (`LOG_FORMAT=json`): time, request id, method, path without the query string, status, duration and client. Questions, tokens and bodies are not logged.
 - **Health.** `/health` reports liveness and version. `/ready` checks the database and returns `503` when it does not answer; point load balancers at `/ready`.
 - **Headers.** `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, and `Cache-Control: no-store` on API answers.
 

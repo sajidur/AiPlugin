@@ -6,6 +6,7 @@ Runs without Ollama, a database server or the network. Run from the backend fold
     .venv/Scripts/python.exe tests/test_platform.py     (or: python -m pytest tests)
 """
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -19,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jwt  # noqa: E402
 from cryptography.fernet import Fernet  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from app import main, manage  # noqa: E402
+from app import bootstrap, main, manage  # noqa: E402
 from app.config import Settings  # noqa: E402
 
 client = TestClient(main.app)
@@ -174,6 +175,55 @@ def test_production_checklist():
     assert any("Fernet" in p for p in Settings(**{**good, "credential_encryption_key": "not-a-key"}).problems())
     assert any("https" in a for a in Settings(**{**good, "backend_cors_origins": "http://erp.example.com"}).advice())
     assert manage.main(["nope"]) == 2 and manage.check() == 0  # development: listed, not fatal
+
+
+def test_first_start_secrets():
+    folder = Path(tempfile.mkdtemp())
+    path = folder / "secrets.env"
+    created = bootstrap.ensure_secrets(path, environ={"JWT_SECRET": "from-the-environment"})
+    assert sorted(created) == ["ADMIN_API_KEY", "CREDENTIAL_ENCRYPTION_KEY"]  # a value from the environment wins
+    assert bootstrap.read_env_file(path) == created and path.read_text(encoding="utf-8").startswith("# Created")
+    assert bootstrap.ensure_secrets(path, environ={"JWT_SECRET": "x"}) == {}  # later starts reuse the file
+    assert sorted(bootstrap.ensure_secrets(path, environ={})) == ["JWT_SECRET"]
+    blank = os.environ.pop("ADMIN_API_KEY")  # this file sets it to "": an environment variable beats the file
+    try:
+        stored = Settings(_env_file=path, app_env="production", backend_cors_origins="http://localhost:8000")
+    finally:
+        os.environ["ADMIN_API_KEY"] = blank
+    assert stored.problems() == [] and stored.admin_api_key == created["ADMIN_API_KEY"]
+    assert bootstrap.writable(folder) and "--no-access-log" in bootstrap.server_command()
+
+
+def test_bundled_dashboard_and_widget():
+    """The all-in-one image serves the dashboard and widget from the API's own port; API routes still win."""
+    static = Path(tempfile.mkdtemp())
+    (static / "embed").mkdir()
+    (static / "_next" / "static").mkdir(parents=True)
+    (static / "index.html").write_text("<html>QueryPilot dashboard</html>", encoding="utf-8")
+    (static / "404.html").write_text("<html>Not found</html>", encoding="utf-8")
+    (static / "embed" / "v1.js").write_text("/* widget */", encoding="utf-8")
+    (static / "_next" / "static" / "app-1a2b.js").write_text("/* build */", encoding="utf-8")
+    probe = """
+from fastapi.testclient import TestClient
+from app import main
+main.log.setLevel("WARNING")
+c = TestClient(main.app)
+home = c.get("/"); widget = c.get("/embed/v1.js"); build = c.get("/_next/static/app-1a2b.js")
+assert home.status_code == 200 and "QueryPilot dashboard" in home.text, home.text
+assert widget.status_code == 200 and "javascript" in widget.headers["content-type"], widget.headers
+assert widget.headers["cache-control"] == "public, max-age=300" and widget.headers["x-request-id"]
+assert "immutable" in build.headers["cache-control"]
+assert c.get("/api/admin/status").json()["sign_in"] == "open" and c.get("/health").json()["status"] == "ok"
+assert c.get("/ready").status_code == 200 and c.get("/no-such-page").status_code == 404
+assert c.get("/docs").status_code == 200  # development: the API docs route is still there
+print("served")
+"""
+    env = {**os.environ, "STATIC_DIR": str(static), "APP_ENV": "development", "ADMIN_API_KEY": "",
+           "DATABASE_URL": f"sqlite:///{(static / 'probe.db').as_posix()}"}
+    result = subprocess.run([sys.executable, "-c", probe], cwd=Path(__file__).resolve().parents[1], env=env,
+                            capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0 and "served" in result.stdout, result.stderr[-2000:]
+    assert client.get("/").json()["name"] == "QueryPilot"  # no dashboard bundled: the JSON front page
 
 
 if __name__ == "__main__":

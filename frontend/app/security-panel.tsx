@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Check, Copy, History, KeyRound, Plus, ShieldCheck, Trash2 } from "lucide-react";
 
-type Props = { api: string; workspace: { public_id: string; name: string } | null; token: string; onNotice: (text: string) => void };
+type Props = { api: string; address: string; workspace: { public_id: string; name: string } | null; token: string; onNotice: (text: string) => void };
 
 async function call(api: string, token: string, path: string, method = "GET", body?: unknown) {
   const res = await fetch(`${api}${path}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -71,7 +71,7 @@ async def aiplugin_token(user = Depends(current_user)):
   };
 }
 
-export function SecurityPanel({ api, workspace, token, onNotice }: Props) {
+export function SecurityPanel({ api, address, workspace, token, onNotice }: Props) {
   const [checks, setChecks] = useState<any>(null);
   const [keys, setKeys] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
@@ -102,7 +102,7 @@ export function SecurityPanel({ api, workspace, token, onNotice }: Props) {
   }
   function copy(text: string, what: string) { navigator.clipboard.writeText(text); setCopied(what); setTimeout(() => setCopied(""), 1500); }
 
-  const code = snippets(api, workspace?.public_id || "WORKSPACE_ID");
+  const code = snippets(address, workspace?.public_id || "WORKSPACE_ID");
   const active = keys.filter(k => !k.revoked);
   return <div className="qp-reports">
     <section className="card qp-section qp-grid2">

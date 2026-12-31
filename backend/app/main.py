@@ -7,11 +7,13 @@ import uuid
 from collections import deque
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 from urllib.parse import urlparse
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, text as sql_text
 from sqlalchemy.orm import Session
 from . import actions as actions_mod, knowledge, models, rules as rules_mod
@@ -142,9 +144,13 @@ async def platform_middleware(request: Request, call_next):
     response.headers.setdefault("X-Frame-Options", "DENY")
     if path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
+    elif path.startswith("/_next/static/"):  # dashboard build files: the name changes with the content
+        response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+    elif path.startswith("/embed/") or path == "/monitor.js":  # host apps pick up a new widget within minutes
+        response.headers.setdefault("Cache-Control", "public, max-age=300")
     if settings.is_production:
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-    if path not in ("/health", "/ready"):
+    if path not in ("/health", "/ready") and (path.startswith("/api/") or response.status_code >= 400):
         log_event("request", request_id=request_id, method=request.method, path=path, status=response.status_code,
                   ms=round((time.perf_counter() - started) * 1000), client=client)
     return response
@@ -157,8 +163,8 @@ app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True
                    expose_headers=["Content-Length", "X-Request-ID", "Retry-After"])
 
 
-@app.get("/")
 def root():
+    """The API's front page when no dashboard is bundled (see the end of this module)."""
     return {"name": "QueryPilot", "status": "running", "version": APP_VERSION,
             "docs": "/docs" if settings.api_docs else None, "health": "/health", "ready": "/ready"}
 
@@ -1395,3 +1401,17 @@ def test_actions(public_id: str, body: GlossaryTest, request: Request, db: Sessi
             "others": [{"id": a.id, "name": a.name, "score": s} for a, s, _ in ranked[1:4]],
             "used": filled["used"], "missing": filled["missing"], "prefill": filled.get("prefill", {}),
             "call": {k: call[k] for k in ("method", "path", "query", "body")} if call else None}
+
+
+# The all-in-one Docker image bundles the dashboard and the widget (frontend static export) and
+# serves them here, so one port runs everything. Mounted last: every API route above wins.
+def _dashboard_dir() -> Path | None:
+    folder = Path(settings.static_dir) if settings.static_dir else Path(__file__).resolve().parents[1] / "static"
+    return folder if (folder / "index.html").is_file() else None
+
+
+DASHBOARD_DIR = _dashboard_dir()
+if DASHBOARD_DIR:
+    app.mount("/", StaticFiles(directory=DASHBOARD_DIR, html=True), name="dashboard")
+else:
+    app.add_api_route("/", root, methods=["GET"], include_in_schema=False)

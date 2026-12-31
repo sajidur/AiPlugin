@@ -3,6 +3,7 @@
     python -m app.manage check                     configuration checklist (exit code 1 if production is unsafe)
     python -m app.manage secrets                   new random values for JWT_SECRET, ADMIN_API_KEY, CREDENTIAL_ENCRYPTION_KEY
     python -m app.manage credential-key            the credential key in use now (pin it before rotating JWT_SECRET)
+    python -m app.manage admin-key                 the dashboard admin key in use (Docker: created on first start)
     python -m app.manage create-workspace "ERP"    a workspace and its first server key
     python -m app.manage create-key <workspace id> [name]
     python -m app.manage revoke-key <workspace id> <key prefix>
@@ -51,6 +52,14 @@ def new_secrets() -> int:
 
 def credential_key() -> int:
     print(settings.effective_credential_key)
+    return 0
+
+
+def admin_key() -> int:
+    if not settings.admin_api_key:
+        print("No ADMIN_API_KEY is set: the dashboard signs in without one (development only).", file=sys.stderr)
+        return 1
+    print(settings.admin_api_key)
     return 0
 
 
@@ -118,6 +127,7 @@ def revoke_key(public_id: str, prefix: str) -> int:
 
 
 COMMANDS = {"check": (check, 0), "secrets": (new_secrets, 0), "credential-key": (credential_key, 0),
+            "admin-key": (admin_key, 0),
             "create-workspace": (create_workspace, 1), "create-key": (create_key, 1), "revoke-key": (revoke_key, 2)}
 
 

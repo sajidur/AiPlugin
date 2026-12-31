@@ -1,0 +1,13 @@
+# Separate API image (backend/Dockerfile): no local environments, data or tests.
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+*.db
+*.sqlite*
+*.log
+.env
+.env.*
+static
+tests

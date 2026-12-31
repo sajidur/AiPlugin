@@ -1,6 +1,8 @@
 (function (global) {
   "use strict";
-  const cfg = Object.assign({ endpoint: "http://localhost:8002/api/telemetry/events", sampleRate: 1 }, global.AiPluginConfig || {});
+  const self = document.currentScript && document.currentScript.src;
+  const home = self ? new URL(self, global.location.href).origin : "http://localhost:8002";
+  const cfg = Object.assign({ endpoint: home + "/api/telemetry/events", sampleRate: 1 }, global.AiPluginConfig || {});
   const safeMethods = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]);
   function routeOf(url) {
     try { const u = new URL(url, global.location.href); return u.origin === global.location.origin ? u.pathname : u.host + u.pathname; }

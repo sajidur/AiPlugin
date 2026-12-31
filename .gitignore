@@ -20,6 +20,8 @@ __pycache__/
 node_modules/
 .next/
 out/
+# the dashboard build the Docker image serves (made inside the image)
+backend/static/
 *.tsbuildinfo
 
 # logs and editor leftovers
